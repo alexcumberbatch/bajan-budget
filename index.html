@@ -1,0 +1,1128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bajan Budget">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f1d" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Bajan Pay &amp; Budget</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: a sticky month bar, a "where your pay goes" summary, then tabbed working panels (Pay, Bills, Spending, Goals, Rates). */
+:root{
+  --bg:#f3f5fa; --surface:#ffffff; --sunk:#eaedf5; --fg:#141a2e; --muted:#5a6079; --line:#dde1ec;
+  --accent:#00267f; --accent-fg:#ffffff; --gold:#a87f00; --gold-soft:#f6e7b4;
+  --good:#1d7a4b; --warn:#a85a12; --bad:#b3261e; --spent:#7d86a6;
+  --display:"Sora",ui-sans-serif,system-ui,sans-serif; --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0c0f1d; --surface:#151a2d; --sunk:#1c2238; --fg:#e7e9f3; --muted:#9aa1bb; --line:#2a3049;
+  --accent:#8ea7ff; --accent-fg:#0c0f1d; --gold:#f0c23a; --gold-soft:#3a3115;
+  --good:#4cc38a; --warn:#eaa25c; --bad:#ff7b72; --spent:#6c7593; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0c0f1d; --surface:#151a2d; --sunk:#1c2238; --fg:#e7e9f3; --muted:#9aa1bb; --line:#2a3049;
+  --accent:#8ea7ff; --accent-fg:#0c0f1d; --gold:#f0c23a; --gold-soft:#3a3115;
+  --good:#4cc38a; --warn:#eaa25c; --bad:#ff7b72; --spent:#6c7593; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.num,td.n,.amt{font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
+h2{font-size:1.15rem;font-weight:600}
+h3{font-size:.95rem;font-weight:600}
+.label{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.muted{color:var(--muted)}
+.small{font-size:.85rem}
+
+/* top bar */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:12px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px}
+.brand h1{font-size:1.1rem}
+.trident{width:22px;height:22px;flex:none}
+.month{display:flex;align-items:center;gap:4px}
+.month strong{font-family:var(--display);font-weight:600;min-width:9.5em;text-align:center}
+.status{font-size:.75rem;color:var(--muted);width:100%}
+
+/* summary */
+.summary{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.left-big{font-family:var(--display);font-size:clamp(2rem,7vw,2.8rem);font-weight:700;line-height:1;letter-spacing:-.02em}
+.left-big.neg{color:var(--bad)}
+.perday{font-size:.9rem;color:var(--muted)}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--sunk)}
+.bar span{display:block;height:100%}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.legend div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.legend .k{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:3px;flex:none}
+.legend .v{font-weight:600;font-size:1.02rem}
+.c-bills{background:var(--accent)} .c-save{background:var(--gold)} .c-spent{background:var(--spent)} .c-left{background:var(--good)}
+
+/* tabs */
+.tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.tabs button{flex:none;border:1px solid transparent;background:none;color:var(--muted);padding:8px 14px;border-radius:999px;font:600 .9rem var(--body);cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-fg)}
+.tabs button:hover:not([aria-selected="true"]){border-color:var(--line);color:var(--fg)}
+.panel{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+
+/* forms */
+input,select{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-width:0;width:100%;-webkit-appearance:none;appearance:none}
+input[type="checkbox"]{-webkit-appearance:checkbox;appearance:auto;width:20px;height:20px;min-width:20px;padding:0;margin:0;flex:none;border-radius:4px;accent-color:var(--accent)}
+input[type="date"]{min-height:42px}
+select{background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 16px) 55%,calc(100% - 11px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+.nojs{background:var(--gold-soft);border-radius:var(--r);padding:14px;margin-top:16px}
+.js .nojs{display:none}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field>span{font-size:.78rem;color:var(--muted);font-weight:500}
+.row{display:grid;gap:10px;align-items:end}
+.r-ded{grid-template-columns:2fr 1fr auto}
+.r-bill{grid-template-columns:2fr 1fr 1fr 1.4fr auto}
+.r-spend{grid-template-columns:1fr 2fr 1.4fr 1.3fr auto}
+.r-goal{grid-template-columns:2fr 1fr 1.3fr 1fr auto}
+@media (max-width:640px){.r-bill,.r-spend,.r-goal{grid-template-columns:1fr 1fr}.r-bill>:first-child,.r-spend>:nth-child(2),.r-goal>:first-child{grid-column:1/-1}.row>button.btn{grid-column:1/-1}.r-ded{grid-template-columns:1fr 1fr}.r-ded>:first-child{grid-column:1/-1}}
+.check{display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--muted)}
+.check input{width:auto}
+.btn{border:0;border-radius:8px;padding:10px 16px;font:600 .9rem var(--body);cursor:pointer;background:var(--accent);color:var(--accent-fg);white-space:nowrap}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line)}
+.btn.danger{background:var(--bad);color:#fff}
+.icon-btn{border:0;background:none;color:var(--muted);cursor:pointer;padding:6px 8px;border-radius:6px;font-size:1rem;line-height:1}
+.icon-btn:hover{background:var(--sunk);color:var(--bad)}
+.gross-input{font-family:var(--display);font-size:1.6rem;font-weight:600;padding:10px 12px}
+
+/* tables & lists */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+td{padding:9px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;white-space:nowrap}
+tr.sub td{color:var(--muted);font-size:.85rem;border-bottom:0;padding-top:0}
+tr.total td{font-weight:600;border-bottom:0;border-top:2px solid var(--fg)}
+tr.mid td{font-weight:600;background:var(--sunk)}
+.minus{color:var(--muted)}
+.tag{display:inline-block;font-size:.7rem;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--sunk);color:var(--muted);margin-left:6px;vertical-align:1px}
+
+.list{display:flex;flex-direction:column}
+.item{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .main{min-width:0}
+.item .name{font-weight:500;overflow-wrap:anywhere}
+.edit-bill{display:flex;flex-direction:column;gap:12px;padding:14px;margin:6px 0;border:2px solid var(--accent);border-radius:var(--r)}
+.r-edit{grid-template-columns:2fr 1fr 1fr 1.4fr}
+@media (max-width:640px){.r-edit{grid-template-columns:1fr 1fr}.r-edit>:first-child{grid-column:1/-1}}
+.item.bill{grid-template-columns:auto 1fr auto;row-gap:8px}
+.item.bill .acts{grid-column:2/-1;display:flex;gap:6px;align-items:center;justify-content:flex-end}
+.bill-amt-wrap{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding-left:8px}
+.bill-amt-wrap .cur{color:var(--muted)}
+.bill-amt-wrap input.bill-amt{border:0;background:transparent;width:6.5em;text-align:right;padding:8px 8px 8px 2px}
+.bill-amt-wrap:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.item.paid .bill-amt{color:var(--muted)}
+.date-chip{width:46px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:4px 0;line-height:1.1}
+.date-chip b{display:block;font-family:var(--display);font-size:1.1rem}
+.date-chip small{font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.item.paid .name,.item.paid .amt{color:var(--muted);text-decoration:line-through}
+.pill{font-size:.72rem;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
+.pill.good{color:var(--good)} .pill.warn{color:var(--warn)} .pill.bad{color:var(--bad)} .pill.mut{color:var(--muted)}
+.toggle{border:1px solid var(--line);background:none;color:var(--fg);border-radius:8px;padding:6px 10px;font:600 .8rem var(--body);cursor:pointer;white-space:nowrap}
+.toggle.on{background:var(--good);border-color:var(--good);color:#fff}
+.totals{display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem}
+.totals b{font-variant-numeric:tabular-nums}
+
+.cats{display:flex;flex-direction:column;gap:8px}
+.cat{display:grid;grid-template-columns:8.5em 1fr auto;gap:10px;align-items:center;font-size:.88rem}
+.cat .track{height:8px;background:var(--sunk);border-radius:4px;overflow:hidden}
+.cat .track span{display:block;height:100%;background:var(--spent)}
+.dayhead{font-size:.78rem;font-weight:600;color:var(--muted);padding-top:12px;text-transform:uppercase;letter-spacing:.05em}
+
+.goals{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.goal{border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--surface);min-width:0}
+.goal .head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.goal .need{background:var(--gold-soft);border-radius:8px;padding:10px 12px}
+.goal .need b{font-family:var(--display);font-size:1.25rem;display:block}
+.prog{height:8px;background:var(--sunk);border-radius:4px;overflow:hidden}
+.prog span{display:block;height:100%;background:var(--gold)}
+.addsave{display:flex;gap:6px}
+.addsave input{flex:1}
+
+.empty{text-align:center;padding:22px 12px;color:var(--muted);display:flex;flex-direction:column;gap:10px;align-items:center}
+.banner{background:var(--gold-soft);border-radius:var(--r);padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
+.note{font-size:.82rem;color:var(--muted)}
+.note a{color:var(--accent)}
+.rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.bk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78rem;width:100%}
+.linkbtn{border:0;background:none;color:var(--accent);font:600 .8rem var(--body);cursor:pointer;padding:2px 0;text-decoration:underline;align-self:flex-start}
+.overlay{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;padding:calc(env(safe-area-inset-top,0px) + 32px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 32px) max(16px,env(safe-area-inset-left,0px))}
+.setup{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.setup h2{font-size:1.5rem}
+.setup p{margin:0}
+.choice{display:flex;flex-direction:column;gap:6px;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:var(--r);padding:16px;font:inherit;cursor:pointer;width:100%}
+.choice:hover{border-color:var(--accent)}
+.choice b{font-family:var(--display);font-size:1.02rem}
+.choice.primary{border:2px solid var(--accent)}
+.err{color:var(--bad);font-size:.88rem}
+.okmsg{color:var(--good);font-size:.88rem}
+.confirm{border:1px solid var(--warn);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+#lockScr{z-index:30}
+.pinform{display:flex;flex-direction:column;gap:12px;max-width:420px}
+.disclaimer{border-top:1px solid var(--line);padding-top:16px;margin-top:8px;color:var(--muted);font-size:.8rem;display:flex;flex-direction:column;gap:6px}
+.disclaimer h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em}
+.disclaimer p{margin:0;max-width:70ch}
+@media (prefers-reduced-motion:no-preference){.bar span,.prog span,.cat .track span{transition:width .3s ease}}
+</style>
+<style>body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style>
+<script>if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost")){navigator.serviceWorker.register("sw.js").catch(function(){})}</script>
+</head>
+<body>
+
+
+<script>document.documentElement.classList.add("js")</script>
+<div class="wrap">
+  <div class="nojs">
+    <b>This viewer can't run the app.</b>
+    <p>You're seeing a preview, probably from the Files app on your iPhone or your phone's file manager. Previews don't run apps, so nothing here will work or save. This file is made for a computer: open it there in Chrome or Edge.</p>
+  </div>
+  <header class="top">
+    <div class="brand">
+      <svg class="trident" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--gold)" d="M11 22h2v-6.5c2.6-.5 4.5-2.5 5-5.5l1.5-6-2 1.5-.9 4c-.4 1.9-1.6 3.2-3.6 3.6V3.5L12 1l-1 2.5V13.1c-2-.4-3.2-1.7-3.6-3.6l-.9-4-2-1.5L6 10c.5 3 2.4 5 5 5.5z"/></svg>
+      <h1>Bajan Pay &amp; Budget</h1>
+    </div>
+    <div class="month">
+      <button class="icon-btn" id="prevM" aria-label="Previous month">‹</button>
+      <strong id="monthLbl"></strong>
+      <button class="icon-btn" id="nextM" aria-label="Next month">›</button>
+      <button class="linkbtn" id="lockBtn" hidden style="margin-left:8px">Lock</button>
+    </div>
+    <div class="status" id="status">Loading…</div>
+    <div class="bk" id="bk"></div>
+  </header>
+
+  <div id="tempBanner" class="banner" hidden>
+    <span>Your phone opened this file from its file manager. What you enter may not be kept, and each browser keeps its own separate copy. This file is made for a computer: open it there in Chrome or Edge.</span>
+  </div>
+  <div id="exBanner" class="banner" hidden>
+    <span>You're looking at example figures. Replace them with your own, or clear them all at once.</span>
+    <button class="btn ghost" id="clearEx">Clear example data</button>
+  </div>
+
+  <section class="summary" aria-label="Month summary">
+    <div class="hero">
+      <div>
+        <div class="label">Left to spend this month</div>
+        <div class="left-big num" id="sLeft">$0.00</div>
+      </div>
+      <div class="perday" id="sPerDay"></div>
+    </div>
+    <div class="bar" id="sBar" role="img" aria-label="How take-home pay is split"></div>
+    <div class="legend">
+      <div><span class="k"><i class="dot" style="background:var(--fg)"></i>Take-home pay</span><span class="v num" id="sTake"></span></div>
+      <div><span class="k"><i class="dot c-bills"></i>Bills due</span><span class="v num" id="sBills"></span></div>
+      <div><span class="k"><i class="dot c-save"></i>Set aside for goals</span><span class="v num" id="sSave"></span></div>
+      <div><span class="k"><i class="dot c-spent"></i>Spent so far</span><span class="v num" id="sSpent"></span></div>
+    </div>
+    <div id="sEmpty" class="empty" hidden>
+      <span>Start with your gross monthly salary on the Pay tab, or load example figures to see how it works.</span>
+      <button class="btn ghost" id="loadEx">Load example figures</button>
+    </div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="pay" aria-selected="true">Pay</button>
+    <button role="tab" data-tab="bills" aria-selected="false">Bills</button>
+    <button role="tab" data-tab="spend" aria-selected="false">Spending</button>
+    <button role="tab" data-tab="goals" aria-selected="false">Saving goals</button>
+    <button role="tab" data-tab="rates" aria-selected="false">Tax &amp; NIS rates</button>
+    <button role="tab" data-tab="backup" aria-selected="false">Backup &amp; PIN</button>
+  </nav>
+
+  <!-- PAY -->
+  <section class="panel" data-panel="pay">
+    <div class="card">
+      <label class="field"><span>Gross monthly salary (BBD)</span>
+        <input id="gross" class="gross-input num" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+    </div>
+    <div class="card">
+      <h2>Your payslip, worked out</h2>
+      <div class="tbl-wrap"><table id="payTbl"></table></div>
+      <p class="note" id="payNote"></p>
+    </div>
+    <div class="card">
+      <h2>Other salary deductions</h2>
+      <p class="note">Anything your employer takes out before paying you: credit union, group health or life insurance, salary loans, union dues, pension.</p>
+      <form class="row r-ded" id="dedForm">
+        <label class="field"><span>Deduction</span><input id="dName" required placeholder="e.g. Credit union savings"></label>
+        <label class="field"><span>Amount per month</span><input id="dAmt" required inputmode="decimal" placeholder="0.00"></label>
+        <button class="btn" type="submit">Add</button>
+        <label class="check" style="grid-column:1/-1"><input type="checkbox" id="dPre"> Approved pension contribution (lowers the income PAYE is charged on)</label>
+      </form>
+    </div>
+  </section>
+
+  <!-- BILLS -->
+  <section class="panel" data-panel="bills" hidden>
+    <div class="card">
+      <h2>Add a bill</h2>
+      <form class="row r-bill" id="billForm">
+        <label class="field"><span>Bill</span><input id="bName" required placeholder="e.g. Light bill"></label>
+        <label class="field"><span>Amount (or usual amount)</span><input id="bAmt" required inputmode="decimal" placeholder="0.00"></label>
+        <label class="field"><span>Due day</span><input id="bDay" required type="number" min="1" max="31" placeholder="15"></label>
+        <label class="field"><span>Repeats</span><select id="bFreq"></select></label>
+        <button class="btn" type="submit">Add</button>
+        <label class="check" style="grid-column:1/-1"><input type="checkbox" id="bVar"> The amount changes each month (like the light or water bill). The usual amount is used until you enter the real one.</label>
+      </form>
+    </div>
+    <div class="card">
+      <div class="totals" id="billTotals"></div>
+      <div class="list" id="billList"></div>
+    </div>
+  </section>
+
+  <!-- SPENDING -->
+  <section class="panel" data-panel="spend" hidden>
+    <div class="card">
+      <h2>Log a purchase</h2>
+      <form class="row r-spend" id="spendForm">
+        <label class="field"><span>Amount</span><input id="xAmt" required inputmode="decimal" placeholder="0.00"></label>
+        <label class="field"><span>What was it?</span><input id="xDesc" placeholder="e.g. Mints at the gas station"></label>
+        <label class="field"><span>Category</span><select id="xCat"></select></label>
+        <label class="field"><span>Date</span><input id="xDate" type="date" required></label>
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </div>
+    <div class="card" id="catCard">
+      <h2>By category</h2>
+      <div class="cats" id="catList"></div>
+    </div>
+    <div class="card">
+      <div class="totals" id="spendTotals"></div>
+      <div class="list" id="spendList"></div>
+    </div>
+  </section>
+
+  <!-- GOALS -->
+  <section class="panel" data-panel="goals" hidden>
+    <div class="card">
+      <h2>Plan for a future expense</h2>
+      <form class="row r-goal" id="goalForm">
+        <label class="field"><span>What for?</span><input id="gName" required placeholder="e.g. New laptop"></label>
+        <label class="field"><span>Total cost</span><input id="gAmt" required inputmode="decimal" placeholder="0.00"></label>
+        <label class="field"><span>Needed by</span><input id="gDate" type="date" required></label>
+        <label class="field"><span>Saved already</span><input id="gSaved" inputmode="decimal" placeholder="0.00"></label>
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <p class="note" id="goalNote"></p>
+    </div>
+    <div class="goals" id="goalList"></div>
+  </section>
+
+  <!-- RATES -->
+  <section class="panel" data-panel="rates" hidden>
+    <div class="card">
+      <h2>Rates used in the payslip</h2>
+      <p class="note">Set to the 2026 rates. If the Budget changes them, update the numbers here and every figure recalculates.</p>
+      <div class="rates" id="rateFields"></div>
+      <div><button class="btn ghost" id="resetRates">Reset to 2026 rates</button></div>
+      <p class="note">How it's worked out: NIS is charged on your pay up to the monthly ceiling. The Resilience &amp; Regeneration Fund is charged on all your gross pay. PAYE takes your yearly pay (less any approved pension), subtracts the personal allowance, then charges the lower rate on the first band and the higher rate on the rest, split across 12 months. Your real payslip can differ by a few dollars because of employer rounding or other allowances you've claimed with the BRA.</p>
+      <p class="note">Sources: <a href="https://taxsummaries.pwc.com/barbados/individual/taxes-on-personal-income" target="_blank" rel="noopener">PwC: Barbados personal income tax (2026)</a> · <a href="https://www.nis.gov.bb/increase-in-earnings-ceiling-2026/" target="_blank" rel="noopener">NIS: 2026 earnings ceiling</a> · <a href="https://taxsummaries.pwc.com/Barbados/Individual/Other-taxes" target="_blank" rel="noopener">PwC: NIS contribution rates</a></p>
+    </div>
+  </section>
+
+  <!-- BACKUP -->
+  <section class="panel" data-panel="backup" hidden>
+    <div class="card">
+      <h2>PIN lock</h2>
+      <p class="note" id="pinNote"></p>
+      <div id="pinBox"></div>
+      <div id="pinMsg" role="status"></div>
+    </div>
+    <div class="card">
+      <h2>Backup</h2>
+      <p class="note" id="dataNote"></p>
+      <div id="bkDetail"></div>
+      <div class="btns">
+        <button class="btn" id="bkAuto" hidden>Keep a backup file updated automatically</button>
+        <button class="btn ghost" id="bkNow" hidden>Update backup file now</button>
+        <button class="btn ghost" id="bkRestore">Restore from a backup file</button>
+      </div>
+      <div id="bkMsg" role="status"></div>
+      <div id="importBox"></div>
+    </div>
+    <div class="card">
+      <h2>Export</h2>
+      <p class="note">The backup file (.json) is the one to keep. It holds everything: salary, deductions, bills, spending, goals and rates. Use it to move to another phone or computer, or to load your data into a downloaded copy of this app. The spreadsheet (.csv) opens in Excel or Google Sheets for your own records, but can't be loaded back in.</p>
+      <div class="btns">
+        <button class="btn" id="exJson">Export backup file (.json)</button>
+        <button class="btn ghost" id="exCsv">Export spreadsheet (.csv)</button>
+      </div>
+      <div id="exMsg" role="status"></div>
+    </div>
+    <div class="card">
+      <h2>Start fresh</h2>
+      <p class="note" id="resetNote">Removes everything this app has stored in this browser: your figures, the backup reminder and any connected backup file. Backup files you've saved aren't touched, so you can restore from one later. Other browsers and devices keep their own copies, so reset each one you've used.</p>
+      <div class="btns">
+        <button class="btn ghost" id="wipe">Reset everything</button>
+        <button class="btn danger" id="wipeYes" hidden>Yes, reset everything</button>
+        <button class="btn ghost" id="wipeNo" hidden>Keep it</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="disclaimer" id="disclaimer">
+    <h3>Disclaimer</h3>
+    <p>Bajan Pay &amp; Budget is a personal budgeting tool. Its tax, NIS and savings figures are estimates to help you plan. They aren't tax, legal or financial advice. The app isn't connected to or approved by the Barbados Revenue Authority or the National Insurance and Social Security Service. Rates change and your payslip may differ, so check important figures with your employer, the BRA, the NIS or a qualified adviser.</p>
+    <p id="discStore">Your figures are stored on your own device, and nobody else can see them. You're responsible for keeping backups and for keeping your device, PIN and backup files safe. The app is provided as is, without warranty of any kind, and its makers aren't liable for any decision made or loss suffered from using it.</p>
+  </footer>
+</div>
+
+<input type="file" id="fileIn" hidden>
+
+<div class="overlay" id="setup" hidden role="dialog" aria-modal="true" aria-labelledby="setupH">
+  <div class="setup">
+    <svg class="trident" style="width:34px;height:34px" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--gold)" d="M11 22h2v-6.5c2.6-.5 4.5-2.5 5-5.5l1.5-6-2 1.5-.9 4c-.4 1.9-1.6 3.2-3.6 3.6V3.5L12 1l-1 2.5V13.1c-2-.4-3.2-1.7-3.6-3.6l-.9-4-2-1.5L6 10c.5 3 2.4 5 5 5.5z"/></svg>
+    <h2 id="setupH">First, set up your backup</h2>
+    <div class="confirm" id="tempWarn" hidden>
+      <b>This copy isn't reliable on your phone</b>
+      <span class="small">Your phone opened the file from its file manager as a temporary page, so what you enter may be lost when you close it, and each browser keeps its own separate copy. Open it on a computer in Chrome or Edge instead.</span>
+    </div>
+    <p class="muted" id="setupWhere"></p>
+    <p class="muted">A backup file is your own copy. Keep it somewhere safe and you can load your budget back in on any device, or into a downloaded copy of this app.</p>
+    <button class="choice primary" id="suAuto" hidden><b>Choose where to keep your backup file</b><span class="small muted">Pick a folder once. The app then updates that file by itself every time you change something.</span></button>
+    <button class="choice" id="suDl"><b>Download a backup file</b><span class="small muted">Saves a copy to your device now. The app will tell you when you've made changes that aren't in your backup yet, so you can save a fresh one.</span></button>
+    <button class="choice" id="suRestore"><b>I already have a backup file</b><span class="small muted">Load it to pick up where you left off.</span></button>
+    <div id="suMsg" role="status"></div>
+    <div id="suImport"></div>
+    <button class="linkbtn" id="suSkip" hidden>Continue without a backup for now</button>
+    <p class="small muted">By using this app you accept that its tax, NIS and savings figures are estimates for planning, not tax, legal or financial advice. The full disclaimer is at the bottom of every screen.</p>
+  </div>
+</div>
+
+<div class="overlay" id="lockScr" hidden role="dialog" aria-modal="true" aria-labelledby="lockH">
+  <div class="setup">
+    <svg class="trident" style="width:34px;height:34px" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--gold)" d="M11 22h2v-6.5c2.6-.5 4.5-2.5 5-5.5l1.5-6-2 1.5-.9 4c-.4 1.9-1.6 3.2-3.6 3.6V3.5L12 1l-1 2.5V13.1c-2-.4-3.2-1.7-3.6-3.6l-.9-4-2-1.5L6 10c.5 3 2.4 5 5 5.5z"/></svg>
+    <h2 id="lockH">Enter your PIN</h2>
+    <p class="muted" id="lockWhy">Your budget is locked.</p>
+    <form id="lockForm" class="pinform">
+      <input id="lockIn" class="gross-input" type="password" autocomplete="current-password" inputmode="numeric" aria-label="PIN">
+      <button class="btn" id="lockGo" type="submit">Unlock</button>
+    </form>
+    <div id="lockMsg" role="status"></div>
+    <button class="linkbtn" id="forgot" type="button">Forgot it?</button>
+    <div id="forgotBox" class="confirm small" hidden>
+      <span>Your PIN or password can't be recovered, because your figures are locked with it. You can reset the app and start again, then restore a backup file. A backup saved before you set the PIN opens without it; a later one needs the PIN.</span>
+      <div class="btns"><button class="btn danger" id="forgotReset" type="button">Reset everything</button><button class="btn ghost" id="forgotNo" type="button">Cancel</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const CATS=["Groceries","Food & drinks","Transport & gas","Household","Personal care","Health","Entertainment","Clothing","Gifts","Other"];
+const DEFAULT_RATES={nisRate:11,nisCap:5360,rrfRate:0.25,allowance:25000,bandLimit:50000,lowRate:11.5,highRate:27.5,payday:25};
+const RATE_FIELDS=[
+  ["nisRate","NIS employee rate (%)"],["nisCap","NIS monthly earnings ceiling ($)"],["rrfRate","Resilience Fund rate (%)"],
+  ["allowance","Personal allowance per year ($)"],["bandLimit","Lower band: first $ of taxable income"],["lowRate","Lower PAYE rate (%)"],
+  ["highRate","Higher PAYE rate (%)"],["payday","Your payday (day of month)"]];
+
+const blank=()=>({v:1,pay:{gross:0,deductions:[]},rates:{...DEFAULT_RATES},bills:[],spend:[],goals:[],example:false,backup:null});
+const APP_ID="bajan-pay-budget", FORMAT=1;
+let S=blank();
+const now=new Date(); let viewY=now.getFullYear(), viewM=now.getMonth();
+
+/* ---------- helpers ---------- */
+const $=id=>document.getElementById(id);
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+const num=v=>{const n=parseFloat(String(v).replace(/[$,\s]/g,''));return isFinite(n)?n:0};
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const money=n=>(n<0?"-$":"$")+Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const dim=(y,m)=>new Date(y,m+1,0).getDate();
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const mkey=(y,m)=>y+"-"+String(m+1).padStart(2,"0");
+const parseISO=s=>{const [y,m,d]=String(s).split("-").map(Number);return new Date(y,(m||1)-1,d||1)};
+const fmtDate=d=>d.getDate()+" "+MONTHS[d.getMonth()].slice(0,3)+" "+d.getFullYear();
+function el(tag,props,...kids){const e=document.createElement(tag);if(props)for(const k in props){const v=props[k];if(v==null||v===false)continue;
+  if(k==="text")e.textContent=v;else if(k==="class")e.className=v;else if(k==="style")e.setAttribute("style",v);else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":v)}
+  for(const c of kids.flat()){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}return e}
+function normalize(o){const b=blank();if(!o||typeof o!=="object")return b;
+  return {v:1,pay:{gross:num(o.pay&&o.pay.gross),deductions:Array.isArray(o.pay&&o.pay.deductions)?o.pay.deductions:[]},
+    rates:{...DEFAULT_RATES,...(o.rates||{})},bills:Array.isArray(o.bills)?o.bills:[],spend:Array.isArray(o.spend)?o.spend:[],
+    goals:Array.isArray(o.goals)?o.goals:[],example:!!o.example,updatedAt:Number(o.updatedAt)||0,backup:o.backup&&typeof o.backup==="object"?o.backup:null}}
+const hasData=s=>s.pay.gross>0||s.bills.length||s.spend.length||s.goals.length||s.pay.deductions.length;
+
+/* ---------- calculations ---------- */
+function calcPay(){
+  const r=S.rates,g=num(S.pay.gross),ded=S.pay.deductions;
+  const pretax=sum(ded.filter(d=>d.pretax).map(d=>num(d.amount)));
+  const other=sum(ded.map(d=>num(d.amount)));
+  const insurable=Math.min(g,num(r.nisCap));
+  const nis=insurable*num(r.nisRate)/100;
+  const rrf=g*num(r.rrfRate)/100;
+  const annualTaxable=Math.max(0,(g-pretax)*12-num(r.allowance));
+  const lowPart=Math.min(annualTaxable,num(r.bandLimit)), highPart=Math.max(0,annualTaxable-num(r.bandLimit));
+  const annualTax=lowPart*num(r.lowRate)/100+highPart*num(r.highRate)/100;
+  const paye=annualTax/12, statutory=nis+rrf+paye;
+  return {g,pretax,other,insurable,nis,rrf,annualTaxable,lowPart,highPart,annualTax,paye,statutory,afterStat:g-statutory,takeHome:g-statutory-other};
+}
+const billInMonth=(b,m)=>b.freq==="y"?Number(b.month)===m:true;
+const billDate=(b,y,m)=>new Date(y,m,Math.min(Number(b.day)||1,dim(y,m)));
+function paydaysUntil(target){
+  const t=today(); if(target<t)return -1;
+  const pd=Math.max(1,Math.min(31,Number(S.rates.payday)||25));
+  let n=0,y=t.getFullYear(),m=t.getMonth();
+  for(let i=0;i<600;i++){const d=new Date(y,m,Math.min(pd,dim(y,m)));if(d>target)break;if(d>=t)n++;if(++m>11){m=0;y++}}
+  return n;
+}
+function goalPlan(g){
+  const remaining=Math.max(0,num(g.amount)-num(g.saved));
+  const target=parseISO(g.date), n=paydaysUntil(target);
+  if(remaining<=0)return {remaining,n,perPay:0,state:"done"};
+  if(n<0)return {remaining,n,perPay:remaining,state:"late"};
+  if(n===0)return {remaining,n,perPay:remaining,state:"now"};
+  return {remaining,n,perPay:remaining/n,state:"ok"};
+}
+
+/* ---------- persistence ---------- */
+const LS="bajan-budget-v1"; let docRef=null,saveTimer=null,saving=false,pending=false,acct=false;
+function setStatus(t){$("status").textContent=t}
+/* ---------- PIN lock: saved figures are encrypted with a key made from your PIN ---------- */
+const cryptoOK=!!(window.crypto&&crypto.subtle&&window.TextEncoder&&window.isSecureContext!==false);
+const PIN_ITER=210000, AUTOLOCK_MS=60000;
+let lock=null;        // {key,salt,saltB64,it,kind} while a PIN is set and the app is unlocked
+let locked=false;     // true while the lock screen is showing
+let lockedEnv=null, lockedEnvU=0; // the newest encrypted copy, waiting for the PIN
+let lastSealed="", backupCache="", fails=0, waitUntil=0, hiddenAt=0;
+const b64=u=>{const a=new Uint8Array(u);let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const isEnv=o=>!!(o&&o.bbEnc===1&&o.ct&&o.iv&&o.salt);
+async function deriveKey(pin,salt,it){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:it,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function encryptWith(l,obj){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},l.key,new TextEncoder().encode(JSON.stringify(obj)));
+  return {bbEnc:1,kind:l.kind,it:l.it,salt:l.saltB64,iv:b64(iv),ct:b64(ct),u:obj.updatedAt||0};
+}
+async function decryptEnv(env,pin){ // throws if the PIN is wrong
+  const salt=unb64(env.salt),it=env.it||PIN_ITER,key=await deriveKey(pin,salt,it);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(env.iv)},key,unb64(env.ct));
+  return {obj:JSON.parse(new TextDecoder().decode(pt)),lock:{key,salt,saltB64:env.salt,it,kind:env.kind||"pin"}};
+}
+async function decryptWithLock(env){
+  if(!lock||env.salt!==lock.saltB64)throw new Error("different PIN");
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(env.iv)},lock.key,unb64(env.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function seal(obj){return lock?JSON.stringify(await encryptWith(lock,obj)):JSON.stringify(obj)}
+const BACKUP_ABOUT="Backup from Bajan Pay & Budget. To load it, open the app and choose Backup & PIN, then Restore from a backup file.";
+async function payloadText(obj){
+  const base={app:APP_ID,format:FORMAT,exportedAt:new Date().toISOString(),about:BACKUP_ABOUT};
+  if(lock){base.locked="This backup is locked with a PIN or password. Restoring it asks for it.";base.encrypted=await encryptWith(lock,obj)}
+  else base.data=obj;
+  return JSON.stringify(base,null,2);
+}
+let localChain=Promise.resolve();
+function saveLocal(){
+  if(locked)return localChain;
+  const snap=JSON.parse(JSON.stringify(S));
+  localChain=localChain.then(async()=>{try{
+    const t=await seal(snap);lastSealed=t;localStorage.setItem(LS,t);
+    if(lock)backupCache=await payloadText(snap);
+  }catch(e){}});
+  return localChain;
+}
+function loadLocalRaw(){try{return localStorage.getItem(LS)}catch(e){return null}}
+let synced=false; // true once the account copy has been read and compared
+const hm=()=>new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
+function save(meta){
+  if(locked)return;
+  if(!meta){S.backup=S.backup||{};S.backup.dirty=true;scheduleFileBackup()}
+  S.updatedAt=Math.max(Date.now(),(S.updatedAt||0)+1);
+  saveLocal();clearTimeout(saveTimer);
+  if(docRef){setStatus("Saving…");saveTimer=setTimeout(flush,300)}else setStatus("Saved only in this browser at "+hm()+(fileHandle&&fileOk?" and to your backup file":""));
+  renderBackupStatus();
+}
+async function flush(){
+  clearTimeout(saveTimer);
+  if(!docRef||locked)return; if(!synced||saving){pending=true;return} saving=true;
+  try{const txt=await seal(S);await docRef.set({state:txt,updatedAt:S.updatedAt||0,locked:!!lock,updated:new Date().toISOString()});setStatus("Saved to your account at "+hm())}
+  catch(e){setStatus(e&&e.code==="quota_exceeded"?"Storage is full. Delete some old spending entries.":"Couldn't reach your account. Saved on this device for now.")}
+  saving=false; if(pending){pending=false;flush()}
+}
+// Save straight away when the app is closed or put in the background (iPhone often closes apps without warning).
+const flushNow=()=>{if(locked)return;saveLocal();if(docRef&&synced)flush()};
+document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState==="hidden"){hiddenAt=Date.now();flushNow();return}
+  // Back in the app: lock again if a PIN is set and you were away for more than a minute.
+  if(lock&&!locked&&hiddenAt&&Date.now()-hiddenAt>AUTOLOCK_MS){await localChain;lockNow()}
+});
+window.addEventListener("pagehide",flushNow);
+function applyState(d){
+  const keepEditing=document.activeElement&&document.activeElement.id==="gross";
+  S=d;saveLocal();renderAll();if(keepEditing)$("gross").value=S.pay.gross?String(S.pay.gross):"";
+}
+// Newer figures arrived from your account (another device). They may be locked with a PIN.
+async function adoptRemote(parsed,rU){
+  if(isEnv(parsed)){
+    if(locked){if(rU>=lockedEnvU){lockedEnv=parsed;lockedEnvU=rU}return}
+    try{applyState(normalize(await decryptWithLock(parsed)))}
+    catch(e){lockNow(parsed,rU,lock?"Your PIN or password was changed on another device. Enter the new one.":"A PIN or password was set on another device. Enter it to open your budget.")}
+  }else{
+    if(locked&&rU<=lockedEnvU)return;
+    if(lock||locked){lock=null;locked=false;lockedEnv=null;hideLock();renderPin()} // PIN removed on another device
+    applyState(normalize(parsed));
+  }
+}
+async function connect(){
+  {setStatus("Saved on this device");checkSetup();return}
+  try{
+    const user=null,db=null;
+    const id=user?await user.id():null;
+    if(!db||!id){setStatus("Saved on this device");checkSetup();return}
+    docRef=db.doc("data/users/"+id+"/budget"); acct=true; renderDataNote();
+    let first=true; const timer=setTimeout(()=>{if(first){setStatus("Can't reach your account yet. Saving on this device.");checkSetup()}},10000);
+    docRef.onSnapshot(async snap=>{
+      if(snap.metadata.hasPendingWrites)return;
+      const definitive=!snap.metadata.fromCache;
+      let parsed=null;
+      if(snap.exists){const d=snap.data();if(typeof d.state==="string"){try{parsed=JSON.parse(d.state)}catch(e){}}}
+      const rU=parsed?(isEnv(parsed)?(parsed.u||Number(snap.data().updatedAt)||0):(Number(parsed.updatedAt)||0)):-1;
+      const lU=locked?lockedEnvU:(S.updatedAt||0);
+      // The account has newer changes (from another device): use them.
+      if(parsed&&rU>lU)await adoptRemote(parsed,rU);
+      if(definitive){
+        clearTimeout(timer);
+        if(first){synced=true;first=false;
+          // This device has newer changes than the account (or the account is empty): send them up.
+          const push=!locked&&lU>rU&&(hasData(S)||parsed);
+          if(push)flush(); else if(pending&&!locked){pending=false;flush()}
+          setStatus(push?"Saving…":"Saved to your account");checkSetup()}
+      }
+    },()=>{clearTimeout(timer);setStatus("Couldn't reach your account. Saved on this device.");checkSetup()});
+  }catch(e){setStatus("Saved on this device");checkSetup()}
+}
+
+/* ---------- backup files ---------- */
+let dlP=null, fileHandle=null, fileOk=false, writing=false, writeAgain=false, fbTimer=null, setupChecked=false, skipped=false, importTarget="tab";
+let pickerBroken=(()=>{try{return window.self!==window.top&&!window.top.location.href}catch(e){return true}})();
+const isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"")||(/Macintosh/.test(navigator.userAgent||"")&&navigator.maxTouchPoints>1);
+const isTempPage=!inHostNow()&&(location.protocol==="content:"||(isMobile&&location.protocol==="file:"));
+function inHostNow(){return false}
+const canPicker=()=>typeof window.showSaveFilePicker==="function"&&!pickerBroken&&!isMobile;
+const inHost=()=>false;
+const getDl=()=>dlP||(dlP=inHost()?null.catch(()=>null):Promise.resolve(null));
+// The backup file's text. With a PIN set it's locked, and prepared ahead of time so the phone's share sheet opens straight away.
+function payload(){return lock?backupCache:JSON.stringify({app:APP_ID,format:FORMAT,exportedAt:new Date().toISOString(),about:BACKUP_ABOUT,data:S},null,2)}
+function ago(s){if(!s)return "never";const d=new Date(s),t=new Date();
+  const hm=d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
+  return d.toDateString()===t.toDateString()?"today at "+hm:fmtDate(d)+" at "+hm}
+function msg(id,text,ok){const b=$(id);b.textContent="";if(text)b.append(el("p",{class:ok?"okmsg":"err",text}))}
+function fileErr(e){const c=e&&e.code;
+  if(c==="declined")return "The save was cancelled. Try again when you're ready.";
+  if(c==="rate_limited")return "A save prompt is already open. Finish that one first.";
+  if(c==="not_ready")return "The backup is still being prepared. Try again in a second.";
+  if(c==="host_unavailable"||c==="unavailable"||c==="not_granted"||c==="capability_disabled")return "Files can't be saved in this app. Open this page in a web browser or on a computer to save a backup.";
+  return "The file couldn't be saved. Try again."}
+async function offerFile(name,text){
+  if(inHost()){const d=await getDl();if(!d)throw {code:"unavailable"};await d.save({filename:name,data:text});return}
+  const type=name.endsWith(".csv")?"text/csv":"application/json";
+  // On iPhone and other phones, use the share sheet ("Save to Files"), which works even from a Home Screen app.
+  try{const file=new File([text],name,{type});
+    if(isMobile&&navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file]});return}catch(e){if(e&&e.name==="AbortError")throw {code:"declined"}}
+    }}catch(e){if(e&&e.code==="declined")throw e}
+  const url=URL.createObjectURL(new Blob([text],{type}));
+  const a=el("a",{href:url,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+async function downloadBackup(){
+  const prev=S.backup, meta={at:new Date().toISOString(),method:(fileHandle&&fileOk)?"file":"download",dirty:false,file:prev&&prev.file};
+  S.backup=meta; const text=payload(); S.backup=prev;
+  if(!text)throw {code:"not_ready"};
+  const t=new Date(); await offerFile("bajan-budget-backup-"+iso(t)+"-"+String(t.getHours()).padStart(2,"0")+String(t.getMinutes()).padStart(2,"0")+".json",text);
+  S.backup=meta; save(true); renderBackupTab();
+}
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("bajan-budget",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbSet(k,v){try{const d=await idb();await new Promise((res,rej)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}}
+async function idbGet(k){try{const d=await idb();return await new Promise(res=>{const r=d.transaction("kv").objectStore("kv").get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)})}catch(e){return null}}
+async function chooseFile(){
+  try{
+    const h=await window.showSaveFilePicker({suggestedName:"bajan-budget-backup.json",types:[{description:"Budget backup",accept:{"application/json":[".json"]}}]});
+    fileHandle=h;fileOk=true;await idbSet("handle",h);await writeFile();return fileOk?true:new Error("write failed");
+  }catch(e){if(e&&e.name==="AbortError")return "abort";pickerBroken=true;return e}
+}
+async function writeFile(){
+  if(!fileHandle||!fileOk)return; if(writing){writeAgain=true;return} writing=true;
+  const prev=S.backup, meta={at:new Date().toISOString(),method:"file",dirty:false,file:fileHandle.name};
+  await localChain; S.backup=meta; const text=lock?await payloadText(JSON.parse(JSON.stringify(S))):payload(); S.backup=prev;
+  try{const w=await fileHandle.createWritable();await w.write(text);await w.close();S.backup=meta;save(true)}
+  catch(e){fileOk=false}
+  writing=false; renderBackupStatus(); renderBackupTab(); if(writeAgain){writeAgain=false;writeFile()}
+}
+function scheduleFileBackup(){if(fileHandle&&fileOk){clearTimeout(fbTimer);fbTimer=setTimeout(writeFile,1500)}}
+async function restoreHandle(){
+  if(!window.indexedDB||pickerBroken)return; const h=await idbGet("handle"); if(!h||!h.queryPermission)return;
+  fileHandle=h; try{fileOk=(await h.queryPermission({mode:"readwrite"}))==="granted"}catch(e){fileOk=false}
+  if(fileOk)await loadFromFile();
+  if(fileOk&&S.backup&&S.backup.dirty)scheduleFileBackup(); renderBackupStatus(); renderBackupTab();
+}
+// The backup file is also a source: if it holds newer changes than this browser, use them.
+async function loadFromFile(){
+  try{
+    const txt=(await (await fileHandle.getFile()).text()).replace(/^﻿/,"").trim(); if(!txt)return;
+    const obj=JSON.parse(txt); if(!obj||obj.app!==APP_ID||locked)return;
+    let data=obj.data; if(obj.encrypted){try{data=await decryptWithLock(obj.encrypted)}catch(e){return}}
+    if(!data)return;
+    const d=normalize(data);
+    if((d.updatedAt||0)>(S.updatedAt||0)){S=d;saveLocal();renderAll();if(docRef&&synced)flush()}
+  }catch(e){}
+}
+async function reconnect(){
+  try{fileOk=(await fileHandle.requestPermission({mode:"readwrite"}))==="granted";if(fileOk){await loadFromFile();await writeFile()}}catch(e){fileOk=false}
+  renderBackupStatus(); renderBackupTab();
+}
+function checkSetup(){
+  setupChecked=true;
+  if(locked){$("setup").hidden=true;return}
+  const need=!skipped&&!(S.backup&&S.backup.at);
+  $("setup").hidden=!need; document.documentElement.style.overflow=need?"hidden":"";
+  $("tempWarn").hidden=!isTempPage; $("tempBanner").hidden=!isTempPage;
+  if(need){$("suAuto").hidden=!canPicker();
+    $("setupWhere").textContent=acct?"Your budget already saves to your account as you go.":(isMobile?"Your budget saves on this phone as you go. If the app is ever deleted from your phone, your budget goes with it.":"Your budget saves in this browser as you go, but clearing your browser data would erase it.")}
+}
+function renderBackupStatus(){
+  const b=S.backup||{}, box=$("bk"); box.textContent="";
+  const go=()=>document.querySelector('.tabs button[data-tab="backup"]').click();
+  if(!b.at){box.append(el("span",{class:"pill warn",text:"No backup yet"}),el("button",{class:"linkbtn",text:"Set one up",onclick:go}));return}
+  if(fileHandle&&fileOk){box.append(el("span",{class:"pill good",text:"Auto-backup on"}),el("span",{class:"muted",text:"File updated "+ago(b.at)}));return}
+  if(fileHandle&&!fileOk){box.append(el("span",{class:"pill warn",text:"Auto-backup paused"}),el("button",{class:"linkbtn",text:"Reconnect backup file",onclick:reconnect}));return}
+  if(b.dirty){box.append(el("span",{class:"pill warn",text:"Changes not backed up"}),el("button",{class:"linkbtn",text:"Save backup now",onclick:async()=>{try{await downloadBackup()}catch(e){go();msg("bkMsg",fileErr(e))}}}));return}
+  box.append(el("span",{class:"pill good",text:"Backed up"}),el("span",{class:"muted",text:ago(b.at)}));
+}
+function renderBackupTab(){
+  const b=S.backup||{}; let t;
+  if(fileHandle&&fileOk)t="Auto-backup is on. Every change is saved to "+fileHandle.name+" on this device. Last updated "+ago(b.at)+".";
+  else if(fileHandle)t="Auto-backup is paused. Your browser needs your permission again to update "+fileHandle.name+".";
+  else if(!b.at)t="You haven't saved a backup yet.";
+  else t="Last backup saved "+ago(b.at)+"."+(b.dirty?" You've made changes since then, so save a new one.":" Nothing has changed since.");
+  $("bkDetail").textContent=t;
+  $("bkAuto").hidden=!(canPicker()&&!(fileHandle&&fileOk));
+  $("bkAuto").textContent=fileHandle&&!fileOk?"Reconnect backup file":"Keep a backup file updated automatically";
+  $("bkNow").hidden=!(fileHandle&&fileOk);
+}
+function toCSV(){
+  const q=v=>{const s=String(v==null?"":v);return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const p=calcPay(), f=n=>(Math.round(n*100)/100).toFixed(2);
+  const rows=[["Type","Name","Category","Amount (BBD)","Date or due","Notes"],
+    ["Pay","Gross salary","",f(p.g),"","Monthly"],["Pay","National Insurance (NIS)","",f(-p.nis),"",""],
+    ["Pay","Resilience & Regeneration Fund","",f(-p.rrf),"",""],["Pay","PAYE income tax","",f(-p.paye),"",""]];
+  S.pay.deductions.forEach(d=>rows.push(["Deduction",d.name,d.pretax?"Pension":"",f(-num(d.amount)),"",""]));
+  rows.push(["Pay","Take-home pay","",f(p.takeHome),"",""]);
+  S.bills.forEach(b=>{rows.push(["Bill",b.name,"",f(num(b.amount)),"Day "+b.day,(b.freq==="y"?"Once a year in "+MONTHS[b.month]:"Monthly")+(b.varies?", usual amount (varies)":"")]);
+    Object.keys(b.amounts||{}).sort().forEach(k=>rows.push(["Bill (actual)",b.name,"",f(num(b.amounts[k])),k,(b.paid&&b.paid[k])?"Paid":"Not marked paid"]))});
+  [...S.spend].sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(x=>rows.push(["Spending",x.desc||"",x.cat,f(num(x.amount)),x.date,""]));
+  S.goals.forEach(g=>rows.push(["Saving goal",g.name,"",f(num(g.amount)),g.date,"Saved so far "+f(num(g.saved))]));
+  return rows.map(r=>r.map(q).join(",")).join("\r\n");
+}
+async function handleImport(file){
+  const box=$(importTarget==="setup"?"suImport":"importBox"); box.textContent="";
+  const bad=t=>box.append(el("p",{class:"err",text:t||("\""+file.name+"\" isn't a backup from this app. Choose a .json backup file you saved or exported.")}));
+  let raw=""; try{raw=(await file.text()).replace(/^﻿/,"").trim()}catch(e){bad("That file couldn't be opened. Try choosing it again.");return}
+  if(!raw){bad("\""+file.name+"\" is empty, so there's nothing to restore. Your phone didn't save the backup into it. Pick a different backup file, or save a new one from the app.");return}
+  let obj; try{obj=JSON.parse(raw)}catch(e){bad();return}
+  if(obj&&obj.app===APP_ID&&isEnv(obj.encrypted)){
+    // A locked backup: use the current PIN if it matches, otherwise ask for the one it was saved with.
+    try{showRestore(box,normalize(await decryptWithLock(obj.encrypted)),obj);return}catch(e){}
+    if(!cryptoOK){bad("This backup is locked with a PIN, and this browser can't unlock it.");return}
+    const kind=obj.encrypted.kind==="pw"?"password":"PIN";
+    const inp=el("input",{type:"password",id:"restorePin",autocomplete:"off",inputmode:obj.encrypted.kind==="pw"?"text":"numeric","aria-label":"Backup "+kind});
+    const m=el("div",{role:"status"});
+    box.append(el("form",{class:"confirm",onsubmit:async e=>{e.preventDefault();m.textContent="";
+        try{const r=await decryptEnv(obj.encrypted,inp.value);box.textContent="";showRestore(box,normalize(r.obj),obj,r.lock)}
+        catch(err){m.append(el("p",{class:"err",text:"That "+kind+" didn't open this backup. Use the "+kind+" that was set when the backup was saved."}))}}},
+      el("b",{text:"This backup is locked"}),el("span",{class:"small",text:"Enter the "+kind+" that was set when it was saved."}),inp,
+      el("div",{class:"btns"},el("button",{class:"btn",type:"submit",text:"Unlock backup"}),el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{box.textContent=""}})),m));
+    inp.focus();return;
+  }
+  const data=obj&&obj.app===APP_ID?obj.data:(obj&&obj.pay&&Array.isArray(obj.bills)?obj:null);
+  if(!data){bad();return}
+  showRestore(box,normalize(data),obj);
+}
+function showRestore(box,d,obj,newLock){
+  const when=obj.exportedAt?ago(obj.exportedAt):"an unknown date";
+  box.append(el("div",{class:"confirm"},
+    el("div",null,el("b",{text:"Backup from "+when}),el("div",{class:"small muted",text:"Gross salary "+money(d.pay.gross)+" · "+d.bills.length+" bills · "+d.spend.length+" purchases · "+d.goals.length+" saving goals"})),
+    hasData(S)?el("div",{class:"small",text:"Restoring replaces everything currently in the app with what's in this file."}):null,
+    el("div",{class:"btns"},
+      el("button",{class:"btn",text:"Restore this backup",onclick:()=>{
+        if(newLock&&!lock)lock=newLock; // keep the backup's PIN lock on this device
+        S=d; S.backup={at:obj.exportedAt||new Date().toISOString(),method:(fileHandle&&fileOk)?"file":"download",dirty:!!(fileHandle&&fileOk),file:fileHandle&&fileHandle.name};
+        save(true); if(fileHandle&&fileOk)writeFile(); box.textContent=""; renderAll(); checkSetup();
+        msg("bkMsg","Backup restored.",true)}}),
+      el("button",{class:"btn ghost",text:"Cancel",onclick:()=>{box.textContent=""}}))));
+}
+
+/* ---------- lock screen and PIN settings ---------- */
+const kindWord=k=>k==="pw"?"password":"PIN";
+function showLock(why){
+  const env=lockedEnv||{}, k=env.kind||"pin";
+  $("lockH").textContent="Enter your "+kindWord(k);
+  $("lockWhy").textContent=why||"Your budget is locked.";
+  const inp=$("lockIn"); inp.value=""; inp.setAttribute("inputmode",k==="pw"?"text":"numeric"); inp.setAttribute("aria-label",kindWord(k));
+  $("lockMsg").textContent=""; $("forgotBox").hidden=true; $("lockScr").hidden=false; $("setup").hidden=true;
+  document.documentElement.style.overflow="hidden";
+  if(!cryptoOK)msg("lockMsg","This browser can't unlock your budget. Open it in an up-to-date browser.");
+  setTimeout(()=>{try{inp.focus()}catch(e){}},50);
+}
+function hideLock(){$("lockScr").hidden=true;document.documentElement.style.overflow=""}
+function lockNow(env,u,why){
+  if(env){lockedEnv=env;lockedEnvU=u||env.u||0}
+  else{try{lockedEnv=JSON.parse(lastSealed);lockedEnvU=lockedEnv.u||S.updatedAt||0}catch(e){return}}
+  if(!isEnv(lockedEnv))return;
+  locked=true;lock=null;S=blank();editingBill=null;renderAll();showLock(why);
+}
+async function tryUnlock(pin){
+  if(Date.now()<waitUntil){msg("lockMsg","Too many wrong tries. Wait "+Math.ceil((waitUntil-Date.now())/1000)+" seconds, then try again.");return}
+  const btn=$("lockGo"); btn.disabled=true; btn.textContent="Unlocking…";
+  try{
+    const r=await decryptEnv(lockedEnv,pin);
+    lock=r.lock; locked=false; fails=0; lastSealed=JSON.stringify(lockedEnv); lockedEnv=null;
+    S=normalize(r.obj); hideLock(); saveLocal(); renderAll(); checkSetup();
+    if(docRef&&synced&&pending){pending=false;flush()}
+  }catch(e){
+    fails++; if(fails>=5)waitUntil=Date.now()+30000*Math.pow(2,fails-5);
+    msg("lockMsg","That "+kindWord((lockedEnv||{}).kind)+" isn't right."+(fails>=5?" Wait "+Math.ceil((waitUntil-Date.now())/1000)+" seconds before trying again.":""));
+    $("lockIn").value=""; $("lockIn").focus();
+  }
+  btn.disabled=false; btn.textContent="Unlock";
+}
+function validPin(kind,a,b){
+  if(kind==="pin"&&!/^\d{4,8}$/.test(a))return "A PIN must be 4 to 8 numbers.";
+  if(kind==="pw"&&a.length<6)return "A password must be at least 6 characters.";
+  if(a!==b)return "The two entries don't match.";
+  return "";
+}
+async function setPin(pin,kind){
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  lock={key:await deriveKey(pin,salt,PIN_ITER),salt,saltB64:b64(salt),it:PIN_ITER,kind};
+  save(true); await localChain; if(docRef&&synced)flush(); if(fileHandle&&fileOk)writeFile();
+}
+async function checkCurrent(pin){try{await decryptEnv(JSON.parse(lastSealed),pin);return true}catch(e){return false}}
+function pinFields(prefix,kindSel){
+  const kind=el("select",{id:prefix+"-kind"},el("option",{value:"pin",text:"PIN (4 to 8 numbers)"}),el("option",{value:"pw",text:"Password (6+ characters)"}));
+  const a=el("input",{type:"password",id:prefix+"-a",autocomplete:"new-password",inputmode:"numeric"});
+  const b=el("input",{type:"password",id:prefix+"-b",autocomplete:"new-password",inputmode:"numeric"});
+  kind.addEventListener("change",()=>{const m=kind.value==="pw"?"text":"numeric";a.setAttribute("inputmode",m);b.setAttribute("inputmode",m)});
+  return {kind,a,b,nodes:[field("Type",kind),field("New "+(kindSel||"PIN or password"),a),field("Type it again",b)]};
+}
+function renderPin(){
+  const box=$("pinBox"),note=$("pinNote"); box.textContent=""; $("lockBtn").hidden=!(lock&&!locked);
+  if(!cryptoOK){note.textContent="This browser can't lock your budget with a PIN. Use an up-to-date browser to turn this on.";return}
+  if(lock){
+    note.textContent="On. You'll need your "+kindWord(lock.kind)+" to open the app, and it locks again after a minute away. Your saved figures and new backup files are locked with it too. If you forget it, it can't be recovered.";
+    const mode=renderPin.mode||"";
+    if(!mode){box.append(el("div",{class:"btns"},
+      el("button",{class:"btn ghost",text:"Lock now",onclick:async()=>{await localChain;lockNow()}}),
+      el("button",{class:"btn ghost",text:"Change "+kindWord(lock.kind),onclick:()=>{renderPin.mode="change";renderPin()}}),
+      el("button",{class:"btn ghost",text:"Turn off",onclick:()=>{renderPin.mode="off";renderPin()}})));return}
+    const cur=el("input",{type:"password",id:"pin-cur",autocomplete:"current-password",inputmode:lock.kind==="pw"?"text":"numeric"});
+    const f=mode==="change"?pinFields("pin-new"):null;
+    box.append(el("form",{class:"pinform",onsubmit:async e=>{e.preventDefault();msg("pinMsg","");
+        if(!(await checkCurrent(cur.value))){msg("pinMsg","Your current "+kindWord(lock.kind)+" isn't right.");return}
+        if(mode==="off"){lock=null;save(true);await localChain;if(docRef&&synced)flush();if(fileHandle&&fileOk)writeFile();renderPin.mode="";renderPin();msg("pinMsg","PIN lock is off. Your figures are no longer locked.",true);return}
+        const err=validPin(f.kind.value,f.a.value,f.b.value);if(err){msg("pinMsg",err);return}
+        await setPin(f.a.value,f.kind.value);renderPin.mode="";renderPin();msg("pinMsg","Your new "+kindWord(f.kind.value)+" is set.",true)}},
+      field("Current "+kindWord(lock.kind),cur),...(f?f.nodes:[]),
+      el("div",{class:"btns"},el("button",{class:mode==="off"?"btn danger":"btn",type:"submit",text:mode==="off"?"Turn off PIN lock":"Save new "+(f?"PIN or password":"")}),
+        el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{renderPin.mode="";renderPin();msg("pinMsg","")}}))));
+    return;
+  }
+  note.textContent="Off. Add a PIN or password so nobody else can open your budget on this device. Your saved figures and backup files will be locked with it. Write it down somewhere safe: if you forget it, it can't be recovered.";
+  const f=pinFields("pin-set");
+  box.append(el("form",{class:"pinform",onsubmit:async e=>{e.preventDefault();msg("pinMsg","");
+      const err=validPin(f.kind.value,f.a.value,f.b.value);if(err){msg("pinMsg",err);return}
+      await setPin(f.a.value,f.kind.value);renderPin();msg("pinMsg","PIN lock is on.",true)}},
+    ...f.nodes,el("div",{class:"btns"},el("button",{class:"btn",type:"submit",text:"Turn on PIN lock"}))));
+}
+
+const hasActual=(b,key)=>!!(b.amounts&&b.amounts[key]!=null);
+const billAmt=(b,key)=>hasActual(b,key)?num(b.amounts[key]):num(b.amount);
+/* ---------- render: summary ---------- */
+function monthTotals(){
+  const p=calcPay(), key=mkey(viewY,viewM);
+  const bills=S.bills.filter(b=>billInMonth(b,viewM));
+  const billsTotal=sum(bills.map(b=>billAmt(b,key)));
+  const goalsTotal=sum(S.goals.map(g=>goalPlan(g)).filter(x=>x.state==="ok").map(x=>x.perPay));
+  const spent=sum(S.spend.filter(x=>String(x.date).slice(0,7)===key).map(x=>num(x.amount)));
+  return {p,billsTotal,goalsTotal,spent,left:p.takeHome-billsTotal-goalsTotal-spent,bills};
+}
+function renderSummary(){
+  const t=monthTotals();
+  $("monthLbl").textContent=MONTHS[viewM]+" "+viewY;
+  $("sLeft").textContent=money(t.left); $("sLeft").classList.toggle("neg",t.left<0);
+  $("sTake").textContent=money(t.p.takeHome); $("sBills").textContent=money(t.billsTotal);
+  $("sSave").textContent=money(t.goalsTotal); $("sSpent").textContent=money(t.spent);
+  const base=Math.max(t.p.takeHome,t.billsTotal+t.goalsTotal+t.spent,1);
+  const bar=$("sBar"); bar.textContent="";
+  [["c-bills",t.billsTotal],["c-save",t.goalsTotal],["c-spent",t.spent],["c-left",Math.max(0,t.left)]].forEach(([c,v])=>{if(v>0)bar.append(el("span",{class:c,style:"width:"+(v/base*100).toFixed(2)+"%"}))});
+  const td=today(), isNow=viewY===td.getFullYear()&&viewM===td.getMonth();
+  let pd="";
+  if(t.left<0)pd="You're "+money(-t.left)+" over for "+MONTHS[viewM]+".";
+  else if(isNow){const days=dim(viewY,viewM)-td.getDate()+1;pd="About "+money(t.left/days)+" a day for the "+days+" day"+(days>1?"s":"")+" left";}
+  else pd="About "+money(t.left/dim(viewY,viewM))+" a day";
+  $("sPerDay").textContent=t.p.g>0?pd:"";
+  $("sEmpty").hidden=hasData(S); $("exBanner").hidden=!S.example;
+}
+
+/* ---------- render: pay ---------- */
+function renderPay(){
+  const p=calcPay(),r=S.rates,tbl=$("payTbl"); tbl.textContent="";
+  const row=(label,val,cls,tag,delId)=>{const tr=el("tr",{class:cls||null},el("td",null,label,tag?el("span",{class:"tag",text:tag}):null),el("td",{class:"n"},val));
+    if(delId!==undefined)tr.append(el("td",{style:"width:1%"},el("button",{class:"icon-btn","aria-label":"Remove "+label,text:"✕",onclick:()=>{S.pay.deductions=S.pay.deductions.filter(d=>d.id!==delId);save();renderAll()}})));
+    else tr.append(el("td"));tbl.append(tr)};
+  const sub=t=>tbl.append(el("tr",{class:"sub"},el("td",{colspan:"3",text:t})));
+  row("Gross salary",money(p.g));
+  row("National Insurance (NIS)","− "+money(p.nis),"minus");
+  sub(r.nisRate+"% of "+money(p.insurable)+(p.g>num(r.nisCap)?" (capped at the "+money(num(r.nisCap))+" ceiling)":""));
+  row("Resilience & Regeneration Fund","− "+money(p.rrf),"minus");
+  sub(r.rrfRate+"% of gross pay");
+  row("PAYE income tax","− "+money(p.paye),"minus");
+  sub(p.annualTaxable<=0?"Your yearly pay is under the "+money(num(r.allowance))+" personal allowance, so no PAYE.":
+    "Taxable per year "+money(p.annualTaxable)+": "+r.lowRate+"% on "+money(p.lowPart)+(p.highPart>0?" + "+r.highRate+"% on "+money(p.highPart):"")+" = "+money(p.annualTax)+" a year");
+  row("Net after NIS & tax",money(p.afterStat),"mid");
+  S.pay.deductions.forEach(d=>row(d.name,"− "+money(num(d.amount)),"minus",d.pretax?"pension":null,d.id));
+  row("Take-home pay",money(p.takeHome),"total");
+  $("payNote").textContent=p.g>0?"Statutory deductions come to "+money(p.statutory)+" a month ("+(p.statutory/p.g*100).toFixed(1)+"% of gross). This is an estimate; check it against your payslip.":"Type your gross salary above to see the breakdown.";
+}
+
+/* ---------- render: bills ---------- */
+let editingBill=null;
+const field=(label,input)=>el("label",{class:"field"},el("span",{text:label}),input);
+function billEditor(b){
+  const n=el("input",{id:"eb-name",value:b.name}), a=el("input",{id:"eb-amt",inputmode:"decimal",value:String(num(b.amount))});
+  const d=el("input",{id:"eb-day",type:"number",min:"1",max:"31",value:String(b.day)});
+  const f=el("select",{id:"eb-freq"},el("option",{value:"m",text:"Every month"}),...MONTHS.map((m,i)=>el("option",{value:"y"+i,text:"Once a year in "+m})));
+  f.value=b.freq==="y"?"y"+b.month:"m";
+  const v=el("input",{type:"checkbox",id:"eb-var"}); v.checked=!!b.varies;
+  return el("form",{class:"edit-bill",onsubmit:e=>{e.preventDefault();if(!n.value.trim())return;
+      b.name=n.value.trim();b.amount=num(a.value);b.day=Math.max(1,Math.min(31,parseInt(d.value)||1));
+      const fv=f.value;b.freq=fv==="m"?"m":"y";b.month=fv==="m"?null:Number(fv.slice(1));b.varies=v.checked;
+      editingBill=null;save();renderAll()}},
+    el("h3",{text:"Edit bill"}),
+    el("div",{class:"row r-edit"},field("Bill",n),field("Usual amount",a),field("Due day",d),field("Repeats",f)),
+    el("label",{class:"check"},v," The amount changes each month"),
+    el("p",{class:"note",text:"Changing the usual amount doesn't change months where you've already typed in the real amount."}),
+    el("div",{class:"btns"},el("button",{class:"btn",type:"submit",text:"Save changes"}),
+      el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{editingBill=null;renderAll()}})));
+}
+function renderBills(){
+  const list=$("billList"); list.textContent="";
+  const key=mkey(viewY,viewM), td=today();
+  const bills=S.bills.filter(b=>billInMonth(b,viewM)).sort((a,b)=>(Number(a.day)||0)-(Number(b.day)||0));
+  if(!bills.length)list.append(el("div",{class:"empty"},"No bills due in "+MONTHS[viewM]+". Add your rent, light, water, phone and loan payments above."));
+  let paid=0,unpaid=0;
+  bills.forEach(b=>{
+    if(editingBill===b.id){list.append(billEditor(b));const ba=billAmt(b,key);(b.paid&&b.paid[key])?paid+=ba:unpaid+=ba;return}
+    const d=billDate(b,viewY,viewM), isPaid=!!(b.paid&&b.paid[key]), amt=billAmt(b,key), actual=hasActual(b,key);
+    isPaid?paid+=amt:unpaid+=amt;
+    const diff=Math.round((d-td)/864e5); let pill;
+    if(isPaid)pill=el("span",{class:"pill good",text:"Paid"});
+    else if(diff<0)pill=el("span",{class:"pill bad",text:"Overdue "+(-diff)+"d"});
+    else if(diff===0)pill=el("span",{class:"pill warn",text:"Due today"});
+    else if(diff<=5)pill=el("span",{class:"pill warn",text:"Due in "+diff+"d"});
+    else pill=el("span",{class:"pill mut",text:"Due in "+diff+"d"});
+    const amtIn=el("input",{class:"bill-amt num",id:"amt-"+b.id+"-"+key,inputmode:"decimal",value:(Math.round(amt*100)/100).toFixed(2),
+      "aria-label":MONTHS[viewM]+" amount for "+b.name,
+      onchange:e=>{const raw=e.target.value.trim();b.amounts=b.amounts||{};
+        if(raw===""||num(raw)===num(b.amount)&&!b.varies)delete b.amounts[key];else b.amounts[key]=Math.round(num(raw)*100)/100;
+        save();renderAll()},
+      onfocus:e=>e.target.select()});
+    const note=b.varies?(actual?el("span",{class:"tag",style:"margin-left:0",text:"actual"}):el("span",{class:"tag",style:"margin-left:0;color:var(--warn)",text:"estimate · type the real amount"})):
+      (actual?el("span",{class:"tag",style:"margin-left:0",text:"changed this month"}):null);
+    list.append(el("div",{class:"item bill"+(isPaid?" paid":"")},
+      el("div",{class:"date-chip"},el("b",{text:d.getDate()}),el("small",{text:DOW[d.getDay()]})),
+      el("div",{class:"main"},el("div",{class:"name",text:b.name}),el("div",{class:"small muted"},b.freq==="y"?"Once a year, "+MONTHS[b.month]+" · ":"Monthly · ",pill),
+        note?el("div",{style:"margin-top:4px"},note):null),
+      el("label",{class:"bill-amt-wrap"},el("span",{class:"cur",text:"$"}),amtIn),
+      el("div",{class:"acts"},
+        el("button",{class:"toggle"+(isPaid?" on":""),text:isPaid?"✓ Paid":"Mark paid","aria-pressed":String(isPaid),onclick:()=>{b.paid=b.paid||{};if(isPaid)delete b.paid[key];else b.paid[key]=true;save();renderAll()}}),
+        el("button",{class:"toggle",text:"Edit",onclick:()=>{editingBill=b.id;renderAll();const n=$("eb-name");if(n)n.focus()}}),
+        el("button",{class:"icon-btn","aria-label":"Delete "+b.name,text:"✕",onclick:()=>{S.bills=S.bills.filter(x=>x.id!==b.id);save();renderAll()}}))));
+  });
+  const t=$("billTotals"); t.textContent="";
+  t.append(el("span",null,"Total ",el("b",{text:money(paid+unpaid)})),el("span",null,"Paid ",el("b",{text:money(paid)})),el("span",null,"Still to pay ",el("b",{text:money(unpaid)})));
+}
+
+/* ---------- render: spending ---------- */
+function renderSpend(){
+  const key=mkey(viewY,viewM);
+  const items=S.spend.filter(x=>String(x.date).slice(0,7)===key).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const list=$("spendList"); list.textContent="";
+  const total=sum(items.map(x=>num(x.amount)));
+  $("spendTotals").textContent=""; $("spendTotals").append(el("span",null,"Spent in "+MONTHS[viewM]+" ",el("b",{text:money(total)})),el("span",null,el("b",{text:items.length})," purchases"));
+  if(!items.length)list.append(el("div",{class:"empty"},"Nothing logged for "+MONTHS[viewM]+" yet. Every grocery run, lunch or pack of mints you add comes off what's left to spend."));
+  let lastDay="";
+  items.forEach(x=>{
+    if(x.date!==lastDay){lastDay=x.date;const d=parseISO(x.date);list.append(el("div",{class:"dayhead",text:DOW[d.getDay()]+" "+d.getDate()+" "+MONTHS[d.getMonth()].slice(0,3)}))}
+    list.append(el("div",{class:"item",style:"grid-template-columns:1fr auto auto"},
+      el("div",{class:"main"},el("div",{class:"name",text:x.desc||x.cat}),el("div",{class:"small muted",text:x.cat})),
+      el("div",{class:"amt",text:money(num(x.amount))}),
+      el("button",{class:"icon-btn","aria-label":"Delete entry",text:"✕",onclick:()=>{S.spend=S.spend.filter(y=>y.id!==x.id);save();renderAll()}})));
+  });
+  const by={};items.forEach(x=>{by[x.cat]=(by[x.cat]||0)+num(x.amount)});
+  const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]), max=cats.length?cats[0][1]:1;
+  const cl=$("catList"); cl.textContent=""; $("catCard").hidden=!cats.length;
+  cats.forEach(([c,v])=>cl.append(el("div",{class:"cat"},el("span",{text:c}),el("div",{class:"track"},el("span",{style:"width:"+(v/max*100).toFixed(1)+"%"})),el("b",{class:"num",text:money(v)}))));
+}
+
+/* ---------- render: goals ---------- */
+function renderGoals(){
+  const box=$("goalList"); box.textContent="";
+  const goals=[...S.goals].sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const pd=Number(S.rates.payday)||25;
+  $("goalNote").textContent="Set-asides are worked out per payday (the "+pd+(pd%10===1&&pd!==11?"st":pd%10===2&&pd!==12?"nd":pd%10===3&&pd!==13?"rd":"th")+" of each month) from today until the date you need the money. You can change your payday on the rates tab.";
+  if(!goals.length){box.append(el("div",{class:"card empty",style:"grid-column:1/-1"},"No goals yet. Add something you'll need to pay for later, like car insurance, a trip or school fees, and you'll see how much to put aside each payday."));return}
+  goals.forEach(g=>{
+    const p=goalPlan(g), amt=num(g.amount), saved=num(g.saved), pct=amt>0?Math.min(100,saved/amt*100):0;
+    let need;
+    if(p.state==="done")need=el("div",{class:"need"},el("span",{class:"small",text:"Fully saved"}),el("b",{text:"Done ✓"}));
+    else if(p.state==="late")need=el("div",{class:"need"},el("span",{class:"small",text:"The date has passed. Still short by"}),el("b",{class:"num",text:money(p.remaining)}));
+    else if(p.state==="now")need=el("div",{class:"need"},el("span",{class:"small",text:"Due before your next payday. You need"}),el("b",{class:"num",text:money(p.remaining)}));
+    else need=el("div",{class:"need"},el("span",{class:"small",text:"Put aside each payday"}),el("b",{class:"num",text:money(p.perPay)}),
+      el("span",{class:"small muted",text:p.n+" payday"+(p.n>1?"s":"")+" left · about "+money(p.perPay*12/52)+" a week"}));
+    const inp=el("input",{inputmode:"decimal",placeholder:"Amount saved","aria-label":"Add to savings for "+g.name});
+    box.append(el("div",{class:"goal"},
+      el("div",{class:"head"},el("div",null,el("h3",{text:g.name}),el("div",{class:"small muted",text:"Needed by "+fmtDate(parseISO(g.date))})),
+        el("button",{class:"icon-btn","aria-label":"Delete "+g.name,text:"✕",onclick:()=>{S.goals=S.goals.filter(x=>x.id!==g.id);save();renderAll()}})),
+      need,
+      el("div",null,el("div",{class:"prog"},el("span",{style:"width:"+pct.toFixed(1)+"%"})),el("div",{class:"small muted num",style:"margin-top:4px",text:money(saved)+" of "+money(amt)+" saved"})),
+      p.state==="done"?null:el("form",{class:"addsave",onsubmit:e=>{e.preventDefault();const v=num(inp.value);if(v){g.saved=Math.round((saved+v)*100)/100;save();renderAll()}}},inp,el("button",{class:"btn ghost",type:"submit",text:"Add"}))));
+  });
+}
+
+/* ---------- render: rates & data ---------- */
+function renderRates(){
+  const box=$("rateFields"); box.textContent="";
+  RATE_FIELDS.forEach(([k,label])=>{
+    const inp=el("input",{id:"rate-"+k,inputmode:"decimal",value:String(S.rates[k]),onchange:()=>{S.rates[k]=num(inp.value);save();renderAll()}});
+    box.append(el("label",{class:"field"},el("span",{text:label}),inp));
+  });
+}
+function renderResetNote(){if(acct)$("discStore").textContent="Your figures are stored in this browser and privately in your account. You're responsible for keeping backups and for keeping your device, PIN and backup files safe. The app is provided as is, without warranty of any kind, and its makers aren't liable for any decision made or loss suffered from using it.";
+  if(acct)$("resetNote").textContent="Removes everything this app has saved, in your account and in this browser, so it starts fresh on all your devices. Backup files you've saved aren't touched, so you can restore from one later."}
+function renderDataNote(){renderResetNote();$("dataNote").textContent=acct
+  ?"Your figures save privately to your account as you go, so they follow you to any device you open this on. A backup file is an extra copy you control."
+  :"Your figures save in this browser as you go. Clearing your browser history or site data would erase them, so keep a backup file."+(canPicker()?" In Chrome or Edge you can have the app keep that file updated by itself.":"")}
+function renderAll(){
+  if(document.activeElement!==$("gross"))$("gross").value=S.pay.gross?String(S.pay.gross):"";
+  renderSummary();renderPay();renderBills();renderSpend();renderGoals();renderRates();renderDataNote();renderBackupStatus();renderBackupTab();renderPin();
+  $("lockBtn").hidden=!(lock&&!locked);
+  if(setupChecked)checkSetup();
+}
+
+/* ---------- wiring ---------- */
+$("bFreq").append(el("option",{value:"m",text:"Every month"}),...MONTHS.map((m,i)=>el("option",{value:"y"+i,text:"Once a year in "+m})));
+CATS.forEach(c=>$("xCat").append(el("option",{value:c,text:c})));
+$("xDate").value=iso(today());
+
+$("gross").addEventListener("input",e=>{S.pay.gross=num(e.target.value);renderSummary();renderPay();save()});
+$("dedForm").addEventListener("submit",e=>{e.preventDefault();const a=num($("dAmt").value);if(!$("dName").value.trim()||!a)return;
+  S.pay.deductions.push({id:uid(),name:$("dName").value.trim(),amount:a,pretax:$("dPre").checked});e.target.reset();save();renderAll()});
+$("billForm").addEventListener("submit",e=>{e.preventDefault();const f=$("bFreq").value,day=Math.max(1,Math.min(31,parseInt($("bDay").value)||1));
+  S.bills.push({id:uid(),name:$("bName").value.trim(),amount:num($("bAmt").value),day,freq:f==="m"?"m":"y",month:f==="m"?null:Number(f.slice(1)),paid:{},varies:$("bVar").checked,amounts:{}});
+  e.target.reset();save();renderAll();$("bName").focus()});
+$("spendForm").addEventListener("submit",e=>{e.preventDefault();const a=num($("xAmt").value);if(!a)return;
+  const date=$("xDate").value||iso(today());
+  S.spend.push({id:uid(),date,desc:$("xDesc").value.trim(),cat:$("xCat").value,amount:a});
+  $("xAmt").value="";$("xDesc").value="";save();renderAll();$("xAmt").focus()});
+$("goalForm").addEventListener("submit",e=>{e.preventDefault();
+  S.goals.push({id:uid(),name:$("gName").value.trim(),amount:num($("gAmt").value),date:$("gDate").value,saved:num($("gSaved").value)});
+  e.target.reset();save();renderAll()});
+
+document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
+  document.querySelectorAll(".panel").forEach(p=>p.hidden=p.dataset.panel!==b.dataset.tab);
+  try{localStorage.setItem(LS+"-tab",b.dataset.tab)}catch(e){}
+}));
+try{const t=localStorage.getItem(LS+"-tab");if(t){const b=document.querySelector('.tabs button[data-tab="'+t+'"]');if(b)b.click()}}catch(e){}
+
+function shiftMonth(d){viewM+=d;if(viewM<0){viewM=11;viewY--}if(viewM>11){viewM=0;viewY++}
+  const td=today();$("xDate").value=(viewY===td.getFullYear()&&viewM===td.getMonth())?iso(td):iso(new Date(viewY,viewM,1));renderAll()}
+$("prevM").addEventListener("click",()=>shiftMonth(-1));$("nextM").addEventListener("click",()=>shiftMonth(1));
+$("resetRates").addEventListener("click",()=>{S.rates={...DEFAULT_RATES};save();renderAll()});
+$("wipe").addEventListener("click",()=>{$("wipe").hidden=true;$("wipeYes").hidden=false;$("wipeNo").hidden=false});
+$("wipeNo").addEventListener("click",()=>{$("wipe").hidden=false;$("wipeYes").hidden=true;$("wipeNo").hidden=true});
+async function resetAll(){
+  try{localStorage.removeItem(LS);localStorage.removeItem(LS+"-tab")}catch(e){}
+  try{indexedDB.deleteDatabase("bajan-budget")}catch(e){}
+  fileHandle=null;fileOk=false;clearTimeout(saveTimer);clearTimeout(fbTimer);pending=false;
+  lock=null;locked=false;lockedEnv=null;lockedEnvU=0;lastSealed="";backupCache="";fails=0;waitUntil=0;renderPin.mode="";
+  if(docRef){try{await docRef.delete()}catch(e){}}
+  S=blank();skipped=false;editingBill=null;$("wipeNo").click();hideLock();renderAll();checkSetup();
+  setStatus("Everything was reset");
+}
+$("wipeYes").addEventListener("click",resetAll);
+$("lockForm").addEventListener("submit",e=>{e.preventDefault();const v=$("lockIn").value;if(v)tryUnlock(v)});
+$("forgot").addEventListener("click",()=>{$("forgotBox").hidden=false});
+$("forgotNo").addEventListener("click",()=>{$("forgotBox").hidden=true});
+$("forgotReset").addEventListener("click",resetAll);
+$("lockBtn").addEventListener("click",async()=>{await localChain;lockNow()});
+$("clearEx").addEventListener("click",()=>{const b=S.backup;S=blank();S.backup=b;save();renderAll()});
+
+/* backup wiring */
+$("suAuto").addEventListener("click",async()=>{msg("suMsg","");const r=await chooseFile();
+  if(r===true){checkSetup();return} if(r==="abort")return;
+  $("suAuto").hidden=true; msg("suMsg","This browser can't keep a file updated from here, so download a copy instead.")});
+$("suDl").addEventListener("click",async()=>{msg("suMsg","");
+  try{await downloadBackup();checkSetup()}catch(e){msg("suMsg",fileErr(e));const c=e&&e.code;if(c!=="declined"&&c!=="rate_limited")$("suSkip").hidden=false}});
+$("suRestore").addEventListener("click",()=>{importTarget="setup";$("fileIn").click()});
+$("suSkip").addEventListener("click",()=>{skipped=true;checkSetup()});
+$("bkRestore").addEventListener("click",()=>{importTarget="tab";msg("bkMsg","");$("fileIn").click()});
+$("fileIn").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(f)handleImport(f)});
+$("bkAuto").addEventListener("click",async()=>{msg("bkMsg","");
+  if(fileHandle&&!fileOk){await reconnect();if(!fileOk)msg("bkMsg","Permission wasn't given, so the file can't be updated. Try again, or use Export backup file.");return}
+  const r=await chooseFile(); if(r===true){msg("bkMsg","Auto-backup is on.",true);return} if(r==="abort")return;
+  renderBackupTab(); msg("bkMsg","This browser can't keep a file updated from here. Use Export backup file instead, or open a downloaded copy of this app in Chrome or Edge on a computer.")});
+$("bkNow").addEventListener("click",async()=>{await writeFile();msg("bkMsg",fileOk?"Backup file updated.":"The backup file couldn't be updated. Reconnect it, or use Export backup file.",fileOk)});
+$("exJson").addEventListener("click",async()=>{msg("exMsg","");try{await downloadBackup();msg("exMsg","Backup file saved.",true)}catch(e){msg("exMsg",fileErr(e))}});
+$("exCsv").addEventListener("click",async()=>{msg("exMsg","");try{await offerFile("bajan-budget-"+iso(today())+".csv",toCSV());msg("exMsg",lock?"Spreadsheet saved. Spreadsheets can't be locked with your PIN, so keep it somewhere private.":"Spreadsheet saved.",true)}catch(e){msg("exMsg",fileErr(e))}});
+
+$("loadEx").addEventListener("click",()=>{
+  const td=today(),y=td.getFullYear(),m=td.getMonth(),k=mkey(y,m);
+  const dd=n=>iso(new Date(y,m,Math.min(n,td.getDate())));
+  const later=(mo,day)=>iso(new Date(y,m+mo,day));
+  S={v:1,example:true,backup:S.backup,rates:{...DEFAULT_RATES},
+    pay:{gross:6500,deductions:[{id:uid(),name:"Pension plan",amount:260,pretax:true},{id:uid(),name:"Credit union savings",amount:300,pretax:false},{id:uid(),name:"Group health insurance",amount:85,pretax:false}]},
+    bills:[{id:uid(),name:"Rent",amount:1800,day:1,freq:"m",paid:{[k]:true}},{id:uid(),name:"Phone & internet",amount:180,day:10,freq:"m",paid:{}},
+      {id:uid(),name:"Light bill",amount:220,day:15,freq:"m",paid:{},varies:true,amounts:{}},{id:uid(),name:"Water bill",amount:60,day:20,freq:"m",paid:{},varies:true,amounts:{}},
+      {id:uid(),name:"Car loan",amount:650,day:28,freq:"m",paid:{}},{id:uid(),name:"Car insurance",amount:1400,day:5,freq:"y",month:2,paid:{}}],
+    spend:[{id:uid(),date:dd(1),desc:"Supermarket groceries",cat:"Groceries",amount:186.4},{id:uid(),date:dd(1),desc:"Gas",cat:"Transport & gas",amount:80},
+      {id:uid(),date:dd(2),desc:"Mints",cat:"Food & drinks",amount:2.5},{id:uid(),date:dd(2),desc:"Lunch",cat:"Food & drinks",amount:24}],
+    goals:[{id:uid(),name:"New laptop",amount:3200,date:later(6,30),saved:400},{id:uid(),name:"Crop Over costume",amount:1800,date:later(7,15),saved:0},
+      {id:uid(),name:"Emergency fund",amount:10000,date:later(12,31),saved:2500}]};
+  save();renderAll();
+});
+
+const rawLocal=loadLocalRaw(); let local=null; try{local=rawLocal?JSON.parse(rawLocal):null}catch(e){}
+if(isEnv(local)){locked=true;lockedEnv=local;lockedEnvU=local.u||0;lastSealed=rawLocal}
+else if(local)S=normalize(local);
+renderAll(); if(locked)showLock(); setStatus("Saved on this device"); getDl(); restoreHandle(); connect();
+// Ask the browser to keep this app's data even when the phone is low on space.
+try{if(!inHost()&&navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+})();
+</script>
+
+</body>
+</html>
