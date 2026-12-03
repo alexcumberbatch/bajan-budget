@@ -390,16 +390,17 @@ tr.mid td{font-weight:600;background:var(--sunk)}
 <div class="overlay" id="setup" hidden role="dialog" aria-modal="true" aria-labelledby="setupH">
   <div class="setup">
     <svg class="trident" style="width:34px;height:34px" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--gold)" d="M11 22h2v-6.5c2.6-.5 4.5-2.5 5-5.5l1.5-6-2 1.5-.9 4c-.4 1.9-1.6 3.2-3.6 3.6V3.5L12 1l-1 2.5V13.1c-2-.4-3.2-1.7-3.6-3.6l-.9-4-2-1.5L6 10c.5 3 2.4 5 5 5.5z"/></svg>
-    <h2 id="setupH">First, set up your backup</h2>
+    <h2 id="setupH">Welcome! Set up a backup to start</h2>
+    <p><b>Choose one of the options below to open the app.</b> Then you can add your pay, bills and spending.</p>
     <div class="confirm" id="tempWarn" hidden>
       <b>This copy isn't reliable on your phone</b>
       <span class="small">Your phone opened the file from its file manager as a temporary page, so what you enter may be lost when you close it, and each browser keeps its own separate copy. Open it on a computer in Chrome or Edge instead.</span>
     </div>
     <p class="muted" id="setupWhere"></p>
-    <p class="muted">A backup file is your own copy. Keep it somewhere safe and you can load your budget back in on any device, or into a downloaded copy of this app.</p>
-    <button class="choice primary" id="suAuto" hidden><b>Choose where to keep your backup file</b><span class="small muted">Pick a folder once. The app then updates that file by itself every time you change something.</span></button>
-    <button class="choice" id="suDl"><b>Download a backup file</b><span class="small muted">Saves a copy to your device now. The app will tell you when you've made changes that aren't in your backup yet, so you can save a fresh one.</span></button>
-    <button class="choice" id="suRestore"><b>I already have a backup file</b><span class="small muted">Load it to pick up where you left off.</span></button>
+    <p class="muted">The backup file is your own copy of your budget. Keep it somewhere safe, like your Files app or Google Drive, and you can load your budget back in if your phone is lost or the app is deleted.</p>
+    <button class="choice primary" id="suAuto" hidden><b>Start with a backup file that updates itself</b><span class="small muted">Pick where to keep it once. After every change, the app updates that same file, so you never have to save a new one.</span></button>
+    <button class="choice" id="suDl"><b>Start by saving a backup file</b><span class="small muted">Saves a copy now. Later, the app reminds you to save it again when you've made changes.</span></button>
+    <button class="choice" id="suRestore"><b>Start from a backup I already have</b><span class="small muted">Load your backup file to pick up where you left off.</span></button>
     <div id="suMsg" role="status"></div>
     <div id="suImport"></div>
     <button class="linkbtn" id="suSkip" hidden>Continue without a backup for now</button>
@@ -621,7 +622,8 @@ let pickerBroken=(()=>{try{return window.self!==window.top&&!window.top.location
 const isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"")||(/Macintosh/.test(navigator.userAgent||"")&&navigator.maxTouchPoints>1);
 const isTempPage=!inHostNow()&&(location.protocol==="content:"||(isMobile&&location.protocol==="file:"));
 function inHostNow(){return false}
-const canPicker=()=>typeof window.showSaveFilePicker==="function"&&!pickerBroken&&!isMobile;
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent||"")||(/Macintosh/.test(navigator.userAgent||"")&&navigator.maxTouchPoints>1);
+const canPicker=()=>typeof window.showSaveFilePicker==="function"&&!pickerBroken&&!isTempPage&&!isIOS;
 const inHost=()=>false;
 const getDl=()=>dlP||(dlP=inHost()?null.catch(()=>null):Promise.resolve(null));
 // The backup file's text. With a PIN set it's locked, and prepared ahead of time so the phone's share sheet opens straight away.
@@ -651,7 +653,7 @@ async function downloadBackup(){
   const prev=S.backup, meta={at:new Date().toISOString(),method:(fileHandle&&fileOk)?"file":"download",dirty:false,file:prev&&prev.file};
   S.backup=meta; const text=payload(); S.backup=prev;
   if(!text)throw {code:"not_ready"};
-  const t=new Date(); await offerFile("bajan-budget-backup-"+iso(t)+"-"+String(t.getHours()).padStart(2,"0")+String(t.getMinutes()).padStart(2,"0")+".json",text);
+  await offerFile("bajan-budget-backup.json",text);
   S.backup=meta; save(true); renderBackupTab();
 }
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("bajan-budget",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
@@ -660,14 +662,19 @@ async function idbGet(k){try{const d=await idb();return await new Promise(res=>{
 async function chooseFile(){
   try{
     const h=await window.showSaveFilePicker({suggestedName:"bajan-budget-backup.json",types:[{description:"Budget backup",accept:{"application/json":[".json"]}}]});
-    fileHandle=h;fileOk=true;await idbSet("handle",h);await writeFile();return fileOk?true:new Error("write failed");
+    fileHandle=h;fileOk=true;await idbSet("handle",h);await writeFile();
+    if(fileOk)return true;
+    // This device let us pick a file but not write to it: forget it and use saved copies instead.
+    fileHandle=null;await idbSet("handle",null);pickerBroken=true;renderBackupStatus();renderBackupTab();return new Error("write failed");
   }catch(e){if(e&&e.name==="AbortError")return "abort";pickerBroken=true;return e}
 }
 async function writeFile(){
   if(!fileHandle||!fileOk)return; if(writing){writeAgain=true;return} writing=true;
   const prev=S.backup, meta={at:new Date().toISOString(),method:"file",dirty:false,file:fileHandle.name};
   await localChain; S.backup=meta; const text=lock?await payloadText(JSON.parse(JSON.stringify(S))):payload(); S.backup=prev;
-  try{const w=await fileHandle.createWritable();await w.write(text);await w.close();S.backup=meta;save(true)}
+  try{const w=await fileHandle.createWritable();await w.write(text);await w.close();
+    const chk=await fileHandle.getFile(); if(chk.size<text.length*0.9)throw new Error("file not written");
+    S.backup=meta;save(true)}
   catch(e){fileOk=false}
   writing=false; renderBackupStatus(); renderBackupTab(); if(writeAgain){writeAgain=false;writeFile()}
 }
