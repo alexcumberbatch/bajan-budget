@@ -208,6 +208,11 @@ tr.mid td{font-weight:600;background:var(--sunk)}
     <div class="bk" id="bk"></div>
   </header>
 
+  <div id="syncBanner" class="banner" hidden>
+    <span><b>Using this app in another browser too?</b> This browser can't read your backup file by itself. Check it for newer changes before you start.</span>
+    <div class="btns"><button class="btn" id="syncCheck">Check for newer backup</button><button class="btn ghost" id="syncLater">Not now</button></div>
+    <div id="syncBox" style="width:100%"></div>
+  </div>
   <div id="tempBanner" class="banner" hidden>
     <span>Your phone opened this file from its file manager. What you enter may not be kept, and each browser keeps its own separate copy. This file is made for a computer: open it there in Chrome or Edge.</span>
   </div>
@@ -353,6 +358,7 @@ tr.mid td{font-weight:600;background:var(--sunk)}
       <div class="btns">
         <button class="btn" id="bkAuto" hidden>Keep a backup file updated automatically</button>
         <button class="btn ghost" id="bkNow" hidden>Update backup file now</button>
+        <button class="btn ghost" id="bkCheck">Check for a newer backup</button>
         <button class="btn ghost" id="bkRestore">Restore from a backup file</button>
       </div>
       <div id="bkMsg" role="status"></div>
@@ -460,7 +466,7 @@ function el(tag,props,...kids){const e=document.createElement(tag);if(props)for(
 function normalize(o){const b=blank();if(!o||typeof o!=="object")return b;
   return {v:1,pay:{gross:num(o.pay&&o.pay.gross),deductions:Array.isArray(o.pay&&o.pay.deductions)?o.pay.deductions:[]},
     rates:{...DEFAULT_RATES,...(o.rates||{})},bills:Array.isArray(o.bills)?o.bills:[],spend:Array.isArray(o.spend)?o.spend:[],
-    goals:Array.isArray(o.goals)?o.goals:[],example:!!o.example,updatedAt:Number(o.updatedAt)||0,backup:o.backup&&typeof o.backup==="object"?o.backup:null}}
+    goals:Array.isArray(o.goals)?o.goals:[],example:!!o.example,updatedAt:Number(o.updatedAt)||0,changedAt:Number(o.changedAt)||Number(o.updatedAt)||0,baseAt:Number(o.baseAt)||0,backup:o.backup&&typeof o.backup==="object"?o.backup:null}}
 const hasData=s=>s.pay.gross>0||s.bills.length||s.spend.length||s.goals.length||s.pay.deductions.length;
 
 /* ---------- calculations ---------- */
@@ -552,6 +558,7 @@ function save(meta){
   if(locked)return;
   if(!meta){S.backup=S.backup||{};S.backup.dirty=true;scheduleFileBackup()}
   S.updatedAt=Math.max(Date.now(),(S.updatedAt||0)+1);
+  if(!meta)S.changedAt=S.updatedAt;
   saveLocal();clearTimeout(saveTimer);
   if(docRef){setStatus("Saving…");saveTimer=setTimeout(flush,300)}else setStatus("Saved only in this browser at "+hm()+(fileHandle&&fileOk?" and to your backup file":""));
   renderBackupStatus();
@@ -569,6 +576,7 @@ document.addEventListener("visibilitychange",async()=>{
   if(document.visibilityState==="hidden"){hiddenAt=Date.now();flushNow();return}
   // Back in the app: lock again if a PIN is set and you were away for more than a minute.
   if(lock&&!locked&&hiddenAt&&Date.now()-hiddenAt>AUTOLOCK_MS){await localChain;lockNow()}
+  else if(hiddenAt&&Date.now()-hiddenAt>600000)maybeShowSync();
 });
 window.addEventListener("pagehide",flushNow);
 function applyState(d){
@@ -654,7 +662,7 @@ async function downloadBackup(){
   S.backup=meta; const text=payload(); S.backup=prev;
   if(!text)throw {code:"not_ready"};
   await offerFile("bajan-budget-backup.json",text);
-  S.backup=meta; save(true); renderBackupTab();
+  S.backup=meta; S.baseAt=S.changedAt||0; save(true); renderBackupTab();
 }
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("bajan-budget",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbSet(k,v){try{const d=await idb();await new Promise((res,rej)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}}
@@ -674,7 +682,7 @@ async function writeFile(){
   await localChain; S.backup=meta; const text=lock?await payloadText(JSON.parse(JSON.stringify(S))):payload(); S.backup=prev;
   try{const w=await fileHandle.createWritable();await w.write(text);await w.close();
     const chk=await fileHandle.getFile(); if(chk.size<text.length*0.9)throw new Error("file not written");
-    S.backup=meta;save(true)}
+    S.backup=meta;S.baseAt=S.changedAt||0;save(true)}
   catch(e){fileOk=false}
   writing=false; renderBackupStatus(); renderBackupTab(); if(writeAgain){writeAgain=false;writeFile()}
 }
@@ -728,6 +736,7 @@ function renderBackupTab(){
   $("bkAuto").hidden=!(canPicker()&&!(fileHandle&&fileOk));
   $("bkAuto").textContent=fileHandle&&!fileOk?"Reconnect backup file":"Keep a backup file updated automatically";
   $("bkNow").hidden=!(fileHandle&&fileOk);
+  $("bkCheck").hidden=!canSyncFile();
 }
 function toCSV(){
   const q=v=>{const s=String(v==null?"":v);return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
@@ -744,20 +753,20 @@ function toCSV(){
   return rows.map(r=>r.map(q).join(",")).join("\r\n");
 }
 async function handleImport(file){
-  const box=$(importTarget==="setup"?"suImport":"importBox"); box.textContent="";
+  const box=$(importTarget==="setup"?"suImport":importTarget==="sync"?"syncBox":"importBox"); box.textContent="";
   const bad=t=>box.append(el("p",{class:"err",text:t||("\""+file.name+"\" isn't a backup from this app. Choose a .json backup file you saved or exported.")}));
   let raw=""; try{raw=(await file.text()).replace(/^﻿/,"").trim()}catch(e){bad("That file couldn't be opened. Try choosing it again.");return}
   if(!raw){bad("\""+file.name+"\" is empty, so there's nothing to restore. Your phone didn't save the backup into it. Pick a different backup file, or save a new one from the app.");return}
   let obj; try{obj=JSON.parse(raw)}catch(e){bad();return}
   if(obj&&obj.app===APP_ID&&isEnv(obj.encrypted)){
     // A locked backup: use the current PIN if it matches, otherwise ask for the one it was saved with.
-    try{showRestore(box,normalize(await decryptWithLock(obj.encrypted)),obj);return}catch(e){}
+    try{afterImport(box,normalize(await decryptWithLock(obj.encrypted)),obj);return}catch(e){}
     if(!cryptoOK){bad("This backup is locked with a PIN, and this browser can't unlock it.");return}
     const kind=obj.encrypted.kind==="pw"?"password":"PIN";
     const inp=el("input",{type:"password",id:"restorePin",autocomplete:"off",inputmode:obj.encrypted.kind==="pw"?"text":"numeric","aria-label":"Backup "+kind});
     const m=el("div",{role:"status"});
     box.append(el("form",{class:"confirm",onsubmit:async e=>{e.preventDefault();m.textContent="";
-        try{const r=await decryptEnv(obj.encrypted,inp.value);box.textContent="";showRestore(box,normalize(r.obj),obj,r.lock)}
+        try{const r=await decryptEnv(obj.encrypted,inp.value);box.textContent="";afterImport(box,normalize(r.obj),obj,r.lock)}
         catch(err){m.append(el("p",{class:"err",text:"That "+kind+" didn't open this backup. Use the "+kind+" that was set when the backup was saved."}))}}},
       el("b",{text:"This backup is locked"}),el("span",{class:"small",text:"Enter the "+kind+" that was set when it was saved."}),inp,
       el("div",{class:"btns"},el("button",{class:"btn",type:"submit",text:"Unlock backup"}),el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{box.textContent=""}})),m));
@@ -765,7 +774,45 @@ async function handleImport(file){
   }
   const data=obj&&obj.app===APP_ID?obj.data:(obj&&obj.pay&&Array.isArray(obj.bills)?obj:null);
   if(!data){bad();return}
-  showRestore(box,normalize(data),obj);
+  afterImport(box,normalize(data),obj);
+}
+function applyRestore(d,obj,newLock){
+  if(newLock&&!lock)lock=newLock; // keep the backup's PIN lock on this device
+  S=d; S.baseAt=d.changedAt||0; S.backup={at:obj.exportedAt||new Date().toISOString(),method:(fileHandle&&fileOk)?"file":"download",dirty:!!(fileHandle&&fileOk),file:fileHandle&&fileHandle.name};
+  save(true); if(fileHandle&&fileOk)writeFile(); renderAll(); checkSetup();
+}
+function afterImport(box,d,obj,newLock){if(importTarget==="sync")showSync(box,d,obj,newLock);else showRestore(box,d,obj,newLock)}
+/* ---------- checking a backup file for newer changes (browsers that can't read it by themselves) ---------- */
+const canSyncFile=()=>!inHost()&&!(fileHandle&&fileOk)&&!isTempPage;
+function maybeShowSync(){
+  if(!canSyncFile()||locked||!(S.backup&&S.backup.at)||!$("setup").hidden){$("syncBanner").hidden=true;return}
+  $("syncBox").textContent="";$("syncBanner").hidden=false;
+}
+function startSyncCheck(){importTarget="sync";$("syncBox").textContent="";$("syncBanner").hidden=false;$("fileIn").click()}
+function showSync(box,d,obj,newLock){
+  const fileT=d.changedAt||d.updatedAt||0, hereT=S.changedAt||S.updatedAt||0, base=S.baseAt||0;
+  const whenF=fileT?ago(new Date(fileT).toISOString()):"at an unknown time", whenH=hereT?ago(new Date(hereT).toISOString()):"never";
+  const fileMoved=base?fileT>base:fileT>hereT, hereMoved=base?hereT>base:hereT>fileT;
+  const load=el("button",{class:"btn",text:"Load the backup's figures",onclick:()=>{applyRestore(d,obj,newLock);box.textContent="";$("syncBanner").hidden=true;setStatus("Loaded the newer figures from your backup")}});
+  const saveB=label=>el("button",{class:"btn",text:label,onclick:async()=>{try{await downloadBackup();box.textContent="";box.append(el("p",{class:"okmsg",text:"Backup saved."}))}catch(e){msg("syncBox",fileErr(e))}}});
+  const later=el("button",{class:"btn ghost",text:"Not now",onclick:()=>{box.textContent=""}});
+  if(fileT===hereT){
+    box.append(el("p",{class:"okmsg",text:"You're up to date. Your backup matches what's in this browser."}));
+    setTimeout(()=>{$("syncBanner").hidden=true},2500);
+  }else if(fileMoved&&hereMoved){
+    box.append(el("div",{class:"confirm"},el("b",{text:"Both have changes"}),
+      el("span",{class:"small",text:"The backup was changed "+whenF+", probably in your other browser. This browser also has changes from "+whenH+" that aren't in the backup. Whichever you keep replaces the other."}),
+      el("span",{class:"small",style:"color:var(--warn)",text:"Tip: keep the one with more changes, then add the few missing items again by hand."}),
+      el("div",{class:"btns"},load,saveB("Keep this browser's and save a backup"),later)));
+  }else if(fileMoved){
+    box.append(el("div",{class:"confirm"},el("b",{text:"Your backup has newer changes"}),
+      el("span",{class:"small",text:"The backup was changed "+whenF+", probably in your other browser. This browser hasn't changed since it last matched the backup."}),
+      el("div",{class:"btns"},load,later)));
+  }else{
+    box.append(el("div",{class:"confirm"},el("b",{text:"This browser has newer changes than that backup"}),
+      el("span",{class:"small",text:"This browser was changed "+whenH+". The backup was changed "+whenF+". Save a new backup so your other browser can pick up these changes."}),
+      el("div",{class:"btns"},saveB("Save backup now"),later)));
+  }
 }
 function showRestore(box,d,obj,newLock){
   const when=obj.exportedAt?ago(obj.exportedAt):"an unknown date";
@@ -774,9 +821,7 @@ function showRestore(box,d,obj,newLock){
     hasData(S)?el("div",{class:"small",text:"Restoring replaces everything currently in the app with what's in this file."}):null,
     el("div",{class:"btns"},
       el("button",{class:"btn",text:"Restore this backup",onclick:()=>{
-        if(newLock&&!lock)lock=newLock; // keep the backup's PIN lock on this device
-        S=d; S.backup={at:obj.exportedAt||new Date().toISOString(),method:(fileHandle&&fileOk)?"file":"download",dirty:!!(fileHandle&&fileOk),file:fileHandle&&fileHandle.name};
-        save(true); if(fileHandle&&fileOk)writeFile(); box.textContent=""; renderAll(); checkSetup();
+        applyRestore(d,obj,newLock); box.textContent="";
         msg("bkMsg","Backup restored.",true)}}),
       el("button",{class:"btn ghost",text:"Cancel",onclick:()=>{box.textContent=""}}))));
 }
@@ -806,7 +851,7 @@ async function tryUnlock(pin){
   try{
     const r=await decryptEnv(lockedEnv,pin);
     lock=r.lock; locked=false; fails=0; lastSealed=JSON.stringify(lockedEnv); lockedEnv=null;
-    S=normalize(r.obj); hideLock(); saveLocal(); renderAll(); checkSetup();
+    S=normalize(r.obj); hideLock(); saveLocal(); renderAll(); checkSetup(); maybeShowSync();
     if(docRef&&synced&&pending){pending=false;flush()}
   }catch(e){
     fails++; if(fails>=5)waitUntil=Date.now()+30000*Math.pow(2,fails-5);
@@ -1125,7 +1170,10 @@ $("loadEx").addEventListener("click",()=>{
 const rawLocal=loadLocalRaw(); let local=null; try{local=rawLocal?JSON.parse(rawLocal):null}catch(e){}
 if(isEnv(local)){locked=true;lockedEnv=local;lockedEnvU=local.u||0;lastSealed=rawLocal}
 else if(local)S=normalize(local);
-renderAll(); if(locked)showLock(); setStatus("Saved on this device"); getDl(); restoreHandle(); connect();
+renderAll(); if(locked)showLock(); setStatus("Saved on this device"); getDl(); restoreHandle().then(maybeShowSync,maybeShowSync); connect();
+$("syncCheck").addEventListener("click",startSyncCheck);
+$("syncLater").addEventListener("click",()=>{$("syncBanner").hidden=true});
+$("bkCheck").addEventListener("click",()=>{window.scrollTo(0,0);startSyncCheck()});
 // Ask the browser to keep this app's data even when the phone is low on space.
 try{if(!inHost()&&navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 })();
